@@ -53,7 +53,7 @@ export async function listCleanupProjectsByTenant(params: {
   if (params.contextId) where.contextId = params.contextId;
 
   try {
-    return (prisma as any).cleanupProject.findMany({
+    return await (prisma as any).cleanupProject.findMany({
       where,
       include: {
         items: { select: { id: true, action: true, value: true } },
@@ -66,7 +66,7 @@ export async function listCleanupProjectsByTenant(params: {
     if (!isMissingCleanupAccountingSchemaError(error)) {
       throw error;
     }
-    return (prisma as any).cleanupProject.findMany({
+    return await (prisma as any).cleanupProject.findMany({
       where,
       include: {
         items: { select: { id: true, action: true, value: true } },
@@ -80,7 +80,7 @@ export async function listCleanupProjectsByTenant(params: {
 
 export async function getCleanupProjectByIdForTenant(cleanupProjectId: string, tenantId?: string | null) {
   try {
-    return (prisma as any).cleanupProject.findFirst({
+    return await (prisma as any).cleanupProject.findFirst({
       where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
       include: {
         items: { orderBy: { itemNumber: "asc" } },
@@ -103,7 +103,7 @@ export async function getCleanupProjectByIdForTenant(cleanupProjectId: string, t
     if (!isMissingCleanupAccountingSchemaError(error)) {
       throw error;
     }
-    return (prisma as any).cleanupProject.findFirst({
+    return await (prisma as any).cleanupProject.findFirst({
       where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
       include: {
         items: { orderBy: { itemNumber: "asc" } },
@@ -320,7 +320,7 @@ export async function updateCleanupItemRecord(cleanupProjectId: string, itemId: 
 
 export async function listCleanupCostsForTenant(cleanupProjectId: string, tenantId?: string | null) {
   try {
-    return (prisma as any).cleanupProjectCost.findMany({
+    return await (prisma as any).cleanupProjectCost.findMany({
       where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
       include: {
         person: true,
@@ -333,7 +333,7 @@ export async function listCleanupCostsForTenant(cleanupProjectId: string, tenant
     if (!isMissingCleanupAccountingSchemaError(error)) {
       throw error;
     }
-    return (prisma as any).cleanupProjectCost.findMany({
+    return await (prisma as any).cleanupProjectCost.findMany({
       where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
       orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
     });
@@ -353,7 +353,7 @@ export async function updateCleanupCostRecord(costId: string, tenantId: string |
 
 export async function getCleanupCostByIdForTenant(costId: string, tenantId?: string | null) {
   try {
-    return (prisma as any).cleanupProjectCost.findFirst({
+    return await (prisma as any).cleanupProjectCost.findFirst({
       where: withOptionalTenantScope({ id: costId }, tenantId),
       include: {
         person: true,
@@ -365,7 +365,7 @@ export async function getCleanupCostByIdForTenant(costId: string, tenantId?: str
     if (!isMissingCleanupAccountingSchemaError(error)) {
       throw error;
     }
-    return (prisma as any).cleanupProjectCost.findFirst({
+    return await (prisma as any).cleanupProjectCost.findFirst({
       where: withOptionalTenantScope({ id: costId }, tenantId),
     });
   }
