@@ -108,6 +108,19 @@ export async function getCleanupProjectByIdForTenant(cleanupProjectId: string, t
       include: {
         items: { orderBy: { itemNumber: "asc" } },
         costs: {
+          select: {
+            id: true,
+            tenantId: true,
+            cleanupProjectId: true,
+            costType: true,
+            amount: true,
+            description: true,
+            incurredAt: true,
+            createdBy: true,
+            updatedBy: true,
+            createdAt: true,
+            updatedAt: true,
+          },
           orderBy: { incurredAt: "desc" },
         },
         links: true,
@@ -335,6 +348,19 @@ export async function listCleanupCostsForTenant(cleanupProjectId: string, tenant
     }
     return await (prisma as any).cleanupProjectCost.findMany({
       where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
+      select: {
+        id: true,
+        tenantId: true,
+        cleanupProjectId: true,
+        costType: true,
+        amount: true,
+        description: true,
+        incurredAt: true,
+        createdBy: true,
+        updatedBy: true,
+        createdAt: true,
+        updatedAt: true,
+      },
       orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
     });
   }
@@ -367,6 +393,19 @@ export async function getCleanupCostByIdForTenant(costId: string, tenantId?: str
     }
     return await (prisma as any).cleanupProjectCost.findFirst({
       where: withOptionalTenantScope({ id: costId }, tenantId),
+      select: {
+        id: true,
+        tenantId: true,
+        cleanupProjectId: true,
+        costType: true,
+        amount: true,
+        description: true,
+        incurredAt: true,
+        createdBy: true,
+        updatedBy: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 }
