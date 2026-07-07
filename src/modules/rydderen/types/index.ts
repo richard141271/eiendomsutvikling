@@ -1,8 +1,11 @@
 export type CleanupAction = "kast" | "selg" | "behold";
 export type CleanupCostType = "container" | "transport" | "arbeid" | "bortkjoring" | "annet";
+export type CleanupCostEntryKind = "cost" | "work" | "material" | "expense" | "payment";
+export type CleanupPaymentStatus = "ikke_betalt" | "delvis_betalt" | "betalt";
 export type CleanupProjectContextType = "property" | "case" | "project" | "standalone";
 export type CleanupProjectStatus = "active" | "completed" | "archived";
 export type CleanupEvidenceEntryType = "finding" | "observation" | "damage" | "measurement" | "sample";
+export type CleanupCategoryScope = "shared" | "item" | "documentation" | "finance";
 export type CleanupModuleType =
   | "rydderen"
   | "dodsbo"
@@ -82,13 +85,30 @@ export interface CleanupCost {
   tenantId: string;
   cleanupProjectId: string;
   costType: CleanupCostType | string;
+  entryKind: CleanupCostEntryKind | string;
   amount: number;
   description: string | null;
+  status: CleanupPaymentStatus | string | null;
+  quantity: number | null;
+  unitLabel: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  breakMinutes: number | null;
+  hoursWorked: number | null;
+  hourlyRate: number | null;
+  personId: string | null;
+  personName: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  documentationEntryId: string | null;
   incurredAt: string;
   createdBy: string;
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
+  metadata: Record<string, unknown>;
 }
 
 export interface CleanupSummary {
@@ -165,9 +185,44 @@ export interface CleanupItemUpdateInput {
 
 export interface CleanupCostCreateInput {
   costType: CleanupCostType | string;
+  entryKind?: CleanupCostEntryKind | string;
   amount: number;
   description?: string | null;
+  status?: CleanupPaymentStatus | string | null;
+  quantity?: number | null;
+  unitLabel?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+  hoursWorked?: number | null;
+  hourlyRate?: number | null;
+  personId?: string | null;
+  companyId?: string | null;
+  categoryId?: string | null;
+  documentationEntryId?: string | null;
   incurredAt?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CleanupCostUpdateInput {
+  costType?: CleanupCostType | string;
+  entryKind?: CleanupCostEntryKind | string;
+  amount?: number;
+  description?: string | null;
+  status?: CleanupPaymentStatus | string | null;
+  quantity?: number | null;
+  unitLabel?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+  hoursWorked?: number | null;
+  hourlyRate?: number | null;
+  personId?: string | null;
+  companyId?: string | null;
+  categoryId?: string | null;
+  documentationEntryId?: string | null;
+  incurredAt?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface CleanupContextOption {
@@ -175,6 +230,121 @@ export interface CleanupContextOption {
   type: Exclude<CleanupProjectContextType, "standalone">;
   label: string;
   description?: string | null;
+}
+
+export interface CleanupCompany {
+  id: string;
+  tenantId: string;
+  name: string;
+  isSupplier: boolean;
+  isActive: boolean;
+  phone: string | null;
+  email: string | null;
+  comment: string | null;
+  createdBy: string;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleanupCompanyCreateInput {
+  name: string;
+  isSupplier?: boolean;
+  isActive?: boolean;
+  phone?: string | null;
+  email?: string | null;
+  comment?: string | null;
+}
+
+export interface CleanupCompanyUpdateInput {
+  name?: string;
+  isSupplier?: boolean;
+  isActive?: boolean;
+  phone?: string | null;
+  email?: string | null;
+  comment?: string | null;
+}
+
+export interface CleanupPersonRegistry {
+  id: string;
+  tenantId: string;
+  companyId: string | null;
+  companyName: string | null;
+  name: string;
+  role: string | null;
+  phone: string | null;
+  email: string | null;
+  standardHourlyRate: number | null;
+  isActive: boolean;
+  comment: string | null;
+  createdBy: string;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleanupPersonCreateInput {
+  name: string;
+  companyId?: string | null;
+  role?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  standardHourlyRate?: number | null;
+  isActive?: boolean;
+  comment?: string | null;
+}
+
+export interface CleanupPersonUpdateInput {
+  name?: string;
+  companyId?: string | null;
+  role?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  standardHourlyRate?: number | null;
+  isActive?: boolean;
+  comment?: string | null;
+}
+
+export interface CleanupCategory {
+  id: string;
+  tenantId: string;
+  scope: CleanupCategoryScope | string;
+  name: string;
+  sortOrder: number;
+  isHidden: boolean;
+  isActive: boolean;
+  createdBy: string;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleanupCategoryCreateInput {
+  scope: CleanupCategoryScope | string;
+  name: string;
+  sortOrder?: number;
+  isHidden?: boolean;
+  isActive?: boolean;
+}
+
+export interface CleanupCategoryUpdateInput {
+  name?: string;
+  sortOrder?: number;
+  isHidden?: boolean;
+  isActive?: boolean;
+}
+
+export interface CleanupAuditLog {
+  id: string;
+  tenantId: string;
+  cleanupProjectId: string | null;
+  userId: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface CleanupContextOptions {

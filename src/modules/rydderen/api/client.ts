@@ -1,6 +1,14 @@
 import type {
+  CleanupAuditLog,
+  CleanupCategory,
+  CleanupCategoryCreateInput,
+  CleanupCategoryUpdateInput,
+  CleanupCompany,
+  CleanupCompanyCreateInput,
+  CleanupCompanyUpdateInput,
   CleanupCost,
   CleanupCostCreateInput,
+  CleanupCostUpdateInput,
   CleanupEvidenceEntry,
   CleanupEvidenceMap,
   CleanupEvidenceMapUpsertInput,
@@ -8,6 +16,9 @@ import type {
   CleanupImportResult,
   CleanupItem,
   CleanupItemUpdateInput,
+  CleanupPersonCreateInput,
+  CleanupPersonRegistry,
+  CleanupPersonUpdateInput,
   CleanupProject,
   CleanupProjectCreateInput,
   CleanupProjectUpdateInput,
@@ -94,8 +105,66 @@ export const cleanupApiClient = {
       body: JSON.stringify(body),
     });
   },
+  updateCost(cleanupProjectId: string, costId: string, body: CleanupCostUpdateInput) {
+    return request<CleanupCost>(`/api/rydderen/projects/${cleanupProjectId}/costs/${costId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  },
   getReport(cleanupProjectId: string) {
     return request<CleanupReportSummary>(`/api/rydderen/projects/${cleanupProjectId}/report`);
+  },
+  listAuditLogs(cleanupProjectId: string) {
+    return request<CleanupAuditLog[]>(`/api/rydderen/projects/${cleanupProjectId}/audit`);
+  },
+  listCompanies() {
+    return request<CleanupCompany[]>("/api/rydderen/registries/companies");
+  },
+  createCompany(body: CleanupCompanyCreateInput) {
+    return request<CleanupCompany>("/api/rydderen/registries/companies", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  updateCompany(companyId: string, body: CleanupCompanyUpdateInput) {
+    return request<CleanupCompany>(`/api/rydderen/registries/companies/${companyId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  },
+  listPeople() {
+    return request<CleanupPersonRegistry[]>("/api/rydderen/registries/people");
+  },
+  createPerson(body: CleanupPersonCreateInput) {
+    return request<CleanupPersonRegistry>("/api/rydderen/registries/people", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  updatePerson(personId: string, body: CleanupPersonUpdateInput) {
+    return request<CleanupPersonRegistry>(`/api/rydderen/registries/people/${personId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  },
+  listCategories(query?: { scope?: string | null; includeHidden?: boolean }) {
+    const params = new URLSearchParams();
+    if (query?.scope) params.set("scope", query.scope);
+    if (query?.includeHidden) params.set("includeHidden", "1");
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return request<CleanupCategory[]>(`/api/rydderen/registries/categories${suffix}`);
+  },
+  createCategory(body: CleanupCategoryCreateInput) {
+    return request<CleanupCategory>("/api/rydderen/registries/categories", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  updateCategory(categoryId: string, body: CleanupCategoryUpdateInput) {
+    return request<CleanupCategory>(`/api/rydderen/registries/categories/${categoryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
   },
   listDocumentationEntries(cleanupProjectId: string) {
     return request<CleanupEvidenceEntry[]>(`/api/rydderen/projects/${cleanupProjectId}/documentation/entries`);

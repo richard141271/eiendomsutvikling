@@ -122,6 +122,7 @@ export function RydderenDocumentationEntryForm(props: {
   nextEntryNumber: string;
   timestampLabel: string;
   images: CleanupDocumentationDraftImage[];
+  categories?: string[];
   category: string;
   description: string;
   zone: string;
@@ -144,6 +145,7 @@ export function RydderenDocumentationEntryForm(props: {
 }) {
   const descriptionRef = useRef<HTMLInputElement | null>(null);
   const typeConfig = getCleanupDocumentationTypeConfig(props.entryType);
+  const categories = props.categories?.length ? props.categories : CLEANUP_DOCUMENTATION_CATEGORIES;
 
   return (
     <section className="space-y-4 rounded-[20px] bg-white p-5 shadow-[0_16px_40px_rgba(17,24,39,0.10)]">
@@ -202,7 +204,7 @@ export function RydderenDocumentationEntryForm(props: {
             value={props.category}
             onChange={(event) => props.onChange("category", event.target.value)}
           >
-            {CLEANUP_DOCUMENTATION_CATEGORIES.map((category) => (
+            {categories.map((category) => (
               <option key={category} value={category}>
                 {category}
               </option>

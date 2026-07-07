@@ -24,8 +24,6 @@ import {
 } from "@/src/modules/rydderen/documentation-export";
 import {
   RydderenAppShell,
-  RydderenCostForm,
-  RydderenCostList,
   RydderenHeader,
   RydderenItemsList,
   RydderenPrintLayout,
@@ -37,11 +35,20 @@ import {
   RydderenValuationQueue,
 } from "@/src/modules/rydderen/components";
 import {
+  RydderenAuditLogPanel,
+  RydderenProjectAccountingPanel,
+  RydderenSharedRegistersPanel,
+} from "@/src/modules/rydderen/project-accounting-components";
+import {
+  useCleanupAuditLogs,
+  useCleanupCategories,
+  useCleanupCompanies,
   useCleanupCosts,
   useCleanupDocumentationEntries,
   useCleanupDocumentationMap,
   useCleanupFilters,
   useCleanupItems,
+  useCleanupPeople,
   useCleanupProject,
   useCleanupProjects,
   useCleanupRegisterFlow,
@@ -52,6 +59,7 @@ import type { CleanupContextOptions, CleanupCost, CleanupEvidenceEntry, CleanupI
 import {
   buildCleanupEvidenceEntryMetadata,
   CLEANUP_DOCUMENTATION_CATEGORIES,
+  CLEANUP_CATEGORY_DEFAULTS,
   CLEANUP_MODULE_BRAND,
   buildCleanupZones,
   formatCleanupEvidenceNumber,
@@ -516,6 +524,11 @@ export function RydderenProjectDetailsPage(props: { cleanupProjectId: string; ba
   const { projects, createProject, deleteProject } = useCleanupProjects();
   const { items, loading: itemsLoading } = useCleanupItems(props.cleanupProjectId);
   const { costs, saving: costSaving, addCost } = useCleanupCosts(props.cleanupProjectId);
+  const { companies, saving: companySaving, createCompany, updateCompany } = useCleanupCompanies();
+  const { people, saving: peopleSaving, createPerson, updatePerson } = useCleanupPeople();
+  const allCategoriesOptions = useMemo(() => ({ includeHidden: true }), []);
+  const { categories, saving: categorySaving, createCategory, updateCategory } = useCleanupCategories(allCategoriesOptions);
+  const { logs } = useCleanupAuditLogs(props.cleanupProjectId);
   const { actionFilter, setActionFilter, filteredItems } = useCleanupFilters(items);
   const activeProject = project ?? createLoadingProject(props.cleanupProjectId);
   const visibleProjects = projects.length ? projects : [activeProject];
@@ -606,20 +619,7 @@ export function RydderenProjectDetailsPage(props: { cleanupProjectId: string; ba
               />
             </CardContent>
           </Card>
-          <Card className="rounded-[18px] border bg-slate-50">
-            <CardHeader>
-              <CardTitle>Prosjektkostnader</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <RydderenCostForm
-                saving={costSaving}
-                onSubmit={({ costType, amount, description }) => {
-                  void addCost({ costType, amount, description });
-                }}
-              />
-              <RydderenCostList costs={costs} />
-            </CardContent>
-          </Card>
+          <RydderenAuditLogPanel logs={logs} />
         </div>
 
         <Card className="mb-4 rounded-[18px] border bg-slate-50">
@@ -639,6 +639,32 @@ export function RydderenProjectDetailsPage(props: { cleanupProjectId: string; ba
           </CardContent>
         </Card>
 
+        <div className="mb-4">
+          <RydderenProjectAccountingPanel
+            costs={costs}
+            people={people}
+            companies={companies}
+            categories={categories}
+            saving={costSaving}
+            onCreateCost={addCost}
+          />
+        </div>
+
+        <div className="mb-4">
+          <RydderenSharedRegistersPanel
+            companies={companies}
+            people={people}
+            categories={categories}
+            saving={companySaving || peopleSaving || categorySaving}
+            onCreateCompany={createCompany}
+            onUpdateCompany={updateCompany}
+            onCreatePerson={createPerson}
+            onUpdatePerson={updatePerson}
+            onCreateCategory={createCategory}
+            onUpdateCategory={updateCategory}
+          />
+        </div>
+
         <div className="mt-4">
           {itemsLoading ? <div className="text-sm text-muted-foreground">Laster objekter...</div> : <RydderenItemsList items={filteredItems} />}
         </div>
@@ -651,10 +677,13 @@ export function RydderenRegisterPage(props: { cleanupProjectId: string; basePath
   const { project, loading, error } = useCleanupProject(props.cleanupProjectId);
   const { projects } = useCleanupProjects();
   const { items } = useCleanupItems(props.cleanupProjectId);
+  const itemCategoryOptions = useMemo(() => ({ scope: "item", includeHidden: false }), []);
+  const { categories: itemCategories } = useCleanupCategories(itemCategoryOptions);
   const flow = useCleanupRegisterFlow(props.cleanupProjectId, items);
   const activeProject = project ?? createLoadingProject(props.cleanupProjectId);
   const visibleProjects = projects.length ? projects : [activeProject];
   const { ensureConfirmed } = useProjectRegistrationConfirmation(props.cleanupProjectId, activeProject.name, props.basePath);
+  const registerCategories = itemCategories.length ? itemCategories.map((category) => category.name) : [...CLEANUP_CATEGORY_DEFAULTS.item];
 
   if (error && !project) {
     return <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>;
@@ -667,6 +696,7 @@ export function RydderenRegisterPage(props: { cleanupProjectId: string; basePath
         previewUrl={flow.previewUrl}
         projectName={activeProject.name}
         category={flow.category}
+        categories={registerCategories}
         step={flow.step}
         saving={flow.actionLocked}
         error={flow.error}
@@ -696,6 +726,8 @@ export function RydderenDocumentationPage(props: { cleanupProjectId: string; bas
   const requestedView = searchParams.get("view");
   const { project, loading, error, updateProject } = useCleanupProject(props.cleanupProjectId);
   const { projects } = useCleanupProjects();
+  const documentationCategoryOptions = useMemo(() => ({ scope: "documentation", includeHidden: false }), []);
+  const { categories: documentationCategories } = useCleanupCategories(documentationCategoryOptions);
   const entriesState = useCleanupDocumentationEntries(props.cleanupProjectId);
   const mapState = useCleanupDocumentationMap(props.cleanupProjectId);
   const activeProject = project ?? createLoadingProject(props.cleanupProjectId);
@@ -703,7 +735,11 @@ export function RydderenDocumentationPage(props: { cleanupProjectId: string; bas
   const { ensureConfirmed } = useProjectRegistrationConfirmation(props.cleanupProjectId, activeProject.name, props.basePath);
   const [view, setView] = useState<CleanupDocumentationView>("menu");
   const [entryType, setEntryType] = useState("finding");
-  const [category, setCategory] = useState<string>(CLEANUP_DOCUMENTATION_CATEGORIES[0]);
+  const fallbackDocumentationCategories = [...CLEANUP_CATEGORY_DEFAULTS.documentation];
+  const documentationCategoryNames = documentationCategories.length
+    ? documentationCategories.map((entry) => entry.name)
+    : fallbackDocumentationCategories;
+  const [category, setCategory] = useState<string>(documentationCategoryNames[0] || CLEANUP_DOCUMENTATION_CATEGORIES[0]);
   const [description, setDescription] = useState("");
   const [zone, setZone] = useState("");
   const [comment, setComment] = useState("");
@@ -760,6 +796,15 @@ export function RydderenDocumentationPage(props: { cleanupProjectId: string; bas
   useEffect(() => {
     latestImagesRef.current = images;
   }, [images]);
+
+  useEffect(() => {
+    if (!documentationCategoryNames.length) {
+      return;
+    }
+    if (!documentationCategoryNames.includes(category)) {
+      setCategory(documentationCategoryNames[0]);
+    }
+  }, [category, documentationCategoryNames]);
 
   useEffect(() => {
     const stored = loadImageShareQueue(props.cleanupProjectId);
@@ -868,7 +913,7 @@ export function RydderenDocumentationPage(props: { cleanupProjectId: string; bas
   const resetDraft = (nextType = entryType) => {
     images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
     setEntryType(nextType);
-    setCategory(CLEANUP_DOCUMENTATION_CATEGORIES[0]);
+    setCategory(documentationCategoryNames[0] || CLEANUP_DOCUMENTATION_CATEGORIES[0]);
     setDescription("");
     setZone("");
     setComment("");
@@ -1151,6 +1196,7 @@ export function RydderenDocumentationPage(props: { cleanupProjectId: string; bas
           nextEntryNumber={nextEntryNumber}
           timestampLabel={timestampLabel}
           images={images}
+          categories={documentationCategoryNames}
           category={category}
           description={description}
           zone={zone}

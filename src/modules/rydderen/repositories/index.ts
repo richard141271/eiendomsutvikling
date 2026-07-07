@@ -30,7 +30,7 @@ export async function listCleanupProjectsByTenant(params: {
     where,
     include: {
       items: { select: { id: true, action: true, value: true } },
-      costs: { select: { id: true, amount: true } },
+      costs: { select: { id: true, amount: true, entryKind: true } },
       links: true,
     },
     orderBy: { createdAt: "desc" },
@@ -42,8 +42,19 @@ export async function getCleanupProjectByIdForTenant(cleanupProjectId: string, t
     where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
     include: {
       items: { orderBy: { itemNumber: "asc" } },
-      costs: { orderBy: { incurredAt: "desc" } },
+      costs: {
+        include: {
+          person: true,
+          company: true,
+          category: true,
+        },
+        orderBy: { incurredAt: "desc" },
+      },
       links: true,
+      auditLogs: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      },
     },
   });
 }
@@ -253,12 +264,35 @@ export async function updateCleanupItemRecord(cleanupProjectId: string, itemId: 
 export async function listCleanupCostsForTenant(cleanupProjectId: string, tenantId?: string | null) {
   return (prisma as any).cleanupProjectCost.findMany({
     where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
+    include: {
+      person: true,
+      company: true,
+      category: true,
+    },
     orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
   });
 }
 
 export async function createCleanupCostRecord(data: Record<string, unknown>) {
   return (prisma as any).cleanupProjectCost.create({ data });
+}
+
+export async function updateCleanupCostRecord(costId: string, tenantId: string | null | undefined, data: Record<string, unknown>) {
+  return (prisma as any).cleanupProjectCost.updateMany({
+    where: withOptionalTenantScope({ id: costId }, tenantId),
+    data,
+  });
+}
+
+export async function getCleanupCostByIdForTenant(costId: string, tenantId?: string | null) {
+  return (prisma as any).cleanupProjectCost.findFirst({
+    where: withOptionalTenantScope({ id: costId }, tenantId),
+    include: {
+      person: true,
+      company: true,
+      category: true,
+    },
+  });
 }
 
 export async function listCleanupContextOptionsFromDb() {
@@ -276,6 +310,114 @@ export async function listCleanupContextOptionsFromDb() {
   ]);
 
   return { properties, projects };
+}
+
+export async function listCleanupCompaniesForTenant(tenantId?: string | null) {
+  return (prisma as any).cleanupCompany.findMany({
+    where: withOptionalTenantScope({}, tenantId),
+    orderBy: [{ isSupplier: "desc" }, { name: "asc" }],
+  });
+}
+
+export async function getCleanupCompanyByIdForTenant(companyId: string, tenantId?: string | null) {
+  return (prisma as any).cleanupCompany.findFirst({
+    where: withOptionalTenantScope({ id: companyId }, tenantId),
+  });
+}
+
+export async function createCleanupCompanyRecord(data: Record<string, unknown>) {
+  return (prisma as any).cleanupCompany.create({ data });
+}
+
+export async function updateCleanupCompanyRecord(companyId: string, tenantId: string | null | undefined, data: Record<string, unknown>) {
+  return (prisma as any).cleanupCompany.updateMany({
+    where: withOptionalTenantScope({ id: companyId }, tenantId),
+    data,
+  });
+}
+
+export async function listCleanupPeopleForTenant(tenantId?: string | null) {
+  return (prisma as any).cleanupPersonRegistry.findMany({
+    where: withOptionalTenantScope({}, tenantId),
+    include: {
+      company: true,
+    },
+    orderBy: [{ isActive: "desc" }, { name: "asc" }],
+  });
+}
+
+export async function getCleanupPersonByIdForTenant(personId: string, tenantId?: string | null) {
+  return (prisma as any).cleanupPersonRegistry.findFirst({
+    where: withOptionalTenantScope({ id: personId }, tenantId),
+    include: {
+      company: true,
+    },
+  });
+}
+
+export async function createCleanupPersonRecord(data: Record<string, unknown>) {
+  return (prisma as any).cleanupPersonRegistry.create({ data });
+}
+
+export async function updateCleanupPersonRecord(personId: string, tenantId: string | null | undefined, data: Record<string, unknown>) {
+  return (prisma as any).cleanupPersonRegistry.updateMany({
+    where: withOptionalTenantScope({ id: personId }, tenantId),
+    data,
+  });
+}
+
+export async function listCleanupCategoriesForTenant(params: {
+  tenantId?: string | null;
+  scope?: string | null;
+  includeHidden?: boolean;
+}) {
+  const where: Record<string, unknown> = withOptionalTenantScope({}, params.tenantId);
+  if (params.scope) {
+    where.scope = params.scope;
+  }
+  if (!params.includeHidden) {
+    where.isHidden = false;
+  }
+  return (prisma as any).cleanupCategory.findMany({
+    where,
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+}
+
+export async function getCleanupCategoryByIdForTenant(categoryId: string, tenantId?: string | null) {
+  return (prisma as any).cleanupCategory.findFirst({
+    where: withOptionalTenantScope({ id: categoryId }, tenantId),
+  });
+}
+
+export async function createCleanupCategoryRecord(data: Record<string, unknown>) {
+  return (prisma as any).cleanupCategory.create({ data });
+}
+
+export async function createCleanupCategoryRecords(data: Array<Record<string, unknown>>) {
+  return (prisma as any).cleanupCategory.createMany({
+    data,
+    skipDuplicates: true,
+  });
+}
+
+export async function updateCleanupCategoryRecord(categoryId: string, tenantId: string | null | undefined, data: Record<string, unknown>) {
+  return (prisma as any).cleanupCategory.updateMany({
+    where: withOptionalTenantScope({ id: categoryId }, tenantId),
+    data,
+  });
+}
+
+export async function createCleanupAuditLogRecord(data: Record<string, unknown>) {
+  return (prisma as any).cleanupAuditLog.create({ data });
+}
+
+export async function listCleanupAuditLogsForTenant(cleanupProjectId: string, tenantId?: string | null) {
+  return (prisma as any).cleanupAuditLog.findMany({
+    where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
 }
 
 export async function resolveCleanupContextReference(contextType: string | null | undefined, contextId: string | null | undefined) {

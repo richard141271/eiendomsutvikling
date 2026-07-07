@@ -18,6 +18,20 @@ export const CLEANUP_COST_TYPES = [
   { value: "annet", label: "Annet" },
 ] as const;
 
+export const CLEANUP_FINANCE_ENTRY_KINDS = [
+  { value: "work", label: "Arbeid" },
+  { value: "material", label: "Materialer" },
+  { value: "expense", label: "Utlegg" },
+  { value: "payment", label: "Betaling" },
+  { value: "cost", label: "Annen kostnad" },
+] as const;
+
+export const CLEANUP_PAYMENT_STATUSES = [
+  { value: "ikke_betalt", label: "Ikke betalt" },
+  { value: "delvis_betalt", label: "Delvis betalt" },
+  { value: "betalt", label: "Betalt" },
+] as const;
+
 export const CLEANUP_CONTEXT_TYPES = [
   { value: "property", label: "Eiendom" },
   { value: "case", label: "Sak" },
@@ -49,6 +63,27 @@ export const CLEANUP_DOCUMENTATION_CATEGORIES = [
   "Elektrisk",
   "Annet",
 ] as const;
+
+export const CLEANUP_FINANCE_CATEGORIES = [
+  "Riving",
+  "Betong",
+  "Membran",
+  "Flis",
+  "Rør",
+  "Elektrisk",
+  "Dokumentasjon",
+  "Kvittering",
+  "Innkjøp",
+  "Kontroll",
+  "Ferdig",
+  "Annet",
+] as const;
+
+export const CLEANUP_CATEGORY_DEFAULTS = {
+  item: DEFAULT_RYDDEREN_CATEGORIES,
+  documentation: CLEANUP_DOCUMENTATION_CATEGORIES,
+  finance: CLEANUP_FINANCE_CATEGORIES,
+} as const;
 
 export const CLEANUP_DOCUMENTATION_TYPES = [
   { id: "finding", label: "Nytt funn", prefix: "FUNN", shortLabel: "Funn" },
@@ -136,7 +171,7 @@ export function toNumber(value: unknown): number {
 
 export function calculateCleanupSummary(
   items: Array<Pick<CleanupItem, "action" | "value">>,
-  costs: Array<Pick<CleanupCost, "amount">>
+  costs: Array<Pick<CleanupCost, "amount" | "entryKind">>
 ) {
   const totalItems = items.length;
   const unvaluedItems = items.filter((item) => item.value === null || item.value === undefined).length;
@@ -147,7 +182,12 @@ export function calculateCleanupSummary(
   const totalSellValue = sellItems.reduce((sum, item) => sum + toNumber(item.value), 0);
   const totalCastValue = castItems.reduce((sum, item) => sum + toNumber(item.value), 0);
   const totalKeepValue = keepItems.reduce((sum, item) => sum + toNumber(item.value), 0);
-  const projectCosts = costs.reduce((sum, cost) => sum + toNumber(cost.amount), 0);
+  const projectCosts = costs.reduce((sum, cost) => {
+    if (cost.entryKind === "payment") {
+      return sum;
+    }
+    return sum + toNumber(cost.amount);
+  }, 0);
 
   return {
     totalItems,
@@ -195,6 +235,14 @@ export function formatCleanupActionLabel(action: string | null | undefined) {
   if (action === "selg") return "Selg";
   if (action === "behold") return "Behold";
   return action || "";
+}
+
+export function formatCleanupFinanceEntryKindLabel(value: string | null | undefined) {
+  return CLEANUP_FINANCE_ENTRY_KINDS.find((entry) => entry.value === value)?.label || value || "";
+}
+
+export function formatCleanupPaymentStatusLabel(value: string | null | undefined) {
+  return CLEANUP_PAYMENT_STATUSES.find((entry) => entry.value === value)?.label || value || "";
 }
 
 export function getCleanupDocumentationTypeConfig(entryType: string | null | undefined) {

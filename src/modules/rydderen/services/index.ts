@@ -3,16 +3,24 @@ import "server-only";
 import { createClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import {
+  createCleanupAuditLogRecord,
+  createCleanupCategoryRecord,
+  createCleanupCategoryRecords,
+  createCleanupCompanyRecord,
   createCleanupCostRecord,
   createCleanupEvidenceEntryImageRecord,
   createCleanupEvidenceEntryRecord,
   createCleanupItemRecord,
+  createCleanupPersonRecord,
   createCleanupProjectLinkRecord,
   createCleanupProjectRecord,
   countCleanupEvidenceEntryImages,
   createCleanupSignedUrl,
   deleteCleanupProjectRecord,
+  getCleanupCategoryByIdForTenant,
+  getCleanupCompanyByIdForTenant,
   ensureCleanupStorageBucket,
+  getCleanupCostByIdForTenant,
   findCleanupEvidenceImageByHashForTenant,
   findCleanupProjectBySlug,
   findCleanupItemByImageHashForTenant,
@@ -20,17 +28,26 @@ import {
   getCleanupEvidenceMapByProjectIdForTenant,
   getCleanupItemByIdForTenant,
   getNextCleanupEvidenceSequence,
+  getCleanupPersonByIdForTenant,
   getCleanupProjectByIdForTenant,
   getNextCleanupItemNumber,
+  listCleanupAuditLogsForTenant,
+  listCleanupCategoriesForTenant,
+  listCleanupCompaniesForTenant,
   listCleanupContextOptionsFromDb,
   listCleanupCostsForTenant,
   listCleanupEvidenceEntriesForTenant,
   listCleanupItemsForTenant,
+  listCleanupPeopleForTenant,
   listCleanupProjectsByTenant,
   resolveCleanupContextReference,
   upsertCleanupEvidenceMapRecord,
+  updateCleanupCategoryRecord,
+  updateCleanupCompanyRecord,
+  updateCleanupCostRecord,
   updateCleanupEvidenceEntryRecord,
   updateCleanupItemRecord,
+  updateCleanupPersonRecord,
   updateCleanupProjectRecord,
   uploadCleanupImageDataUrl,
   uploadCleanupEvidenceImage,
@@ -38,9 +55,17 @@ import {
   updateCleanupEvidenceEntryImageRecord,
 } from "@/src/modules/rydderen/repositories";
 import type {
+  CleanupAuditLog,
+  CleanupCategory,
+  CleanupCategoryCreateInput,
+  CleanupCategoryUpdateInput,
+  CleanupCompany,
+  CleanupCompanyCreateInput,
+  CleanupCompanyUpdateInput,
   CleanupContextOptions,
   CleanupCost,
   CleanupCostCreateInput,
+  CleanupCostUpdateInput,
   CleanupEvidenceEntry,
   CleanupEvidenceEntryCreateInput,
   CleanupEvidenceEntryImage,
@@ -51,13 +76,24 @@ import type {
   CleanupItem,
   CleanupItemCreateInput,
   CleanupItemUpdateInput,
+  CleanupPersonCreateInput,
+  CleanupPersonRegistry,
+  CleanupPersonUpdateInput,
   CleanupProject,
   CleanupProjectCreateInput,
   CleanupProjectUpdateInput,
   CleanupReportSummary,
   LegacyCleanupImportPayload,
 } from "@/src/modules/rydderen/types";
-import { calculateCleanupSummary, createCleanupProjectCaseNumber, slugify, toNumber } from "@/src/modules/rydderen/utils";
+import {
+  CLEANUP_CATEGORY_DEFAULTS,
+  calculateCleanupSummary,
+  createCleanupProjectCaseNumber,
+  formatCleanupFinanceEntryKindLabel,
+  formatCleanupPaymentStatusLabel,
+  slugify,
+  toNumber,
+} from "@/src/modules/rydderen/utils";
 
 type CleanupActor = {
   authUserId: string;
@@ -70,6 +106,33 @@ const PRIVILEGED_CLEANUP_ROLES = new Set(["OWNER", "ADMIN", "MANAGER"]);
 function normalizeOptionalText(value: string | null | undefined) {
   const trimmed = String(value || "").trim();
   return trimmed ? trimmed : null;
+}
+
+function normalizeOptionalNumber(value: number | string | null | undefined) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return parsed;
+}
+
+function normalizeOptionalInteger(value: number | string | null | undefined) {
+  const parsed = normalizeOptionalNumber(value);
+  if (parsed === null) {
+    return null;
+  }
+  return Math.max(0, Math.round(parsed));
+}
+
+function requireText(value: string | null | undefined, label: string) {
+  const normalized = normalizeOptionalText(value);
+  if (!normalized) {
+    throw new Error(`${label} må fylles ut`);
+  }
+  return normalized;
 }
 
 function normalizeDocumentationImageSortOrder(value: number | null | undefined, fallback: number) {
@@ -94,6 +157,26 @@ function isMissingDocumentationTableError(error: unknown) {
 
 function createDocumentationUnavailableError() {
   return new Error("Dokumentasjon & Bevis er ikke aktivert i databasen ennå. Kjør nyeste dokumentasjonsmigrasjon først.");
+}
+
+async function createCleanupAuditLog(actor: CleanupActor, input: {
+  cleanupProjectId?: string | null;
+  entityType: string;
+  entityId?: string | null;
+  action: string;
+  details?: string | null;
+  metadata?: Record<string, unknown>;
+}) {
+  await createCleanupAuditLogRecord({
+    tenantId: actor.tenantId,
+    cleanupProjectId: input.cleanupProjectId ?? null,
+    userId: actor.authUserId,
+    action: input.action,
+    entityType: input.entityType,
+    entityId: input.entityId ?? null,
+    details: input.details ?? null,
+    metadata: input.metadata || {},
+  });
 }
 
 async function requireCleanupActor(): Promise<CleanupActor> {
@@ -216,13 +299,98 @@ function serializeCost(cost: any): CleanupCost {
     tenantId: cost.tenantId,
     cleanupProjectId: cost.cleanupProjectId,
     costType: cost.costType,
+    entryKind: cost.entryKind || "cost",
     amount: toNumber(cost.amount),
     description: cost.description ?? null,
+    status: cost.status ?? null,
+    quantity: cost.quantity === null || cost.quantity === undefined ? null : toNumber(cost.quantity),
+    unitLabel: cost.unitLabel ?? null,
+    startTime: cost.startTime ? cost.startTime.toISOString() : null,
+    endTime: cost.endTime ? cost.endTime.toISOString() : null,
+    breakMinutes: cost.breakMinutes ?? null,
+    hoursWorked: cost.hoursWorked === null || cost.hoursWorked === undefined ? null : toNumber(cost.hoursWorked),
+    hourlyRate: cost.hourlyRate === null || cost.hourlyRate === undefined ? null : toNumber(cost.hourlyRate),
+    personId: cost.personId ?? null,
+    personName: cost.person?.name ?? null,
+    companyId: cost.companyId ?? null,
+    companyName: cost.company?.name ?? null,
+    categoryId: cost.categoryId ?? null,
+    categoryName: cost.category?.name ?? null,
+    documentationEntryId: cost.documentationEntryId ?? null,
     incurredAt: cost.incurredAt.toISOString(),
     createdBy: cost.createdBy,
     updatedBy: cost.updatedBy ?? null,
     createdAt: cost.createdAt.toISOString(),
     updatedAt: cost.updatedAt.toISOString(),
+    metadata: (cost.metadata || {}) as Record<string, unknown>,
+  };
+}
+
+function serializeCompany(company: any): CleanupCompany {
+  return {
+    id: company.id,
+    tenantId: company.tenantId,
+    name: company.name,
+    isSupplier: company.isSupplier === true,
+    isActive: company.isActive !== false,
+    phone: company.phone ?? null,
+    email: company.email ?? null,
+    comment: company.comment ?? null,
+    createdBy: company.createdBy,
+    updatedBy: company.updatedBy ?? null,
+    createdAt: company.createdAt.toISOString(),
+    updatedAt: company.updatedAt.toISOString(),
+  };
+}
+
+function serializePerson(person: any): CleanupPersonRegistry {
+  return {
+    id: person.id,
+    tenantId: person.tenantId,
+    companyId: person.companyId ?? null,
+    companyName: person.company?.name ?? null,
+    name: person.name,
+    role: person.role ?? null,
+    phone: person.phone ?? null,
+    email: person.email ?? null,
+    standardHourlyRate: person.standardHourlyRate === null || person.standardHourlyRate === undefined ? null : toNumber(person.standardHourlyRate),
+    isActive: person.isActive !== false,
+    comment: person.comment ?? null,
+    createdBy: person.createdBy,
+    updatedBy: person.updatedBy ?? null,
+    createdAt: person.createdAt.toISOString(),
+    updatedAt: person.updatedAt.toISOString(),
+  };
+}
+
+function serializeCategory(category: any): CleanupCategory {
+  return {
+    id: category.id,
+    tenantId: category.tenantId,
+    scope: category.scope,
+    name: category.name,
+    sortOrder: category.sortOrder,
+    isHidden: category.isHidden === true,
+    isActive: category.isActive !== false,
+    createdBy: category.createdBy,
+    updatedBy: category.updatedBy ?? null,
+    createdAt: category.createdAt.toISOString(),
+    updatedAt: category.updatedAt.toISOString(),
+  };
+}
+
+function serializeAuditLog(log: any): CleanupAuditLog {
+  return {
+    id: log.id,
+    tenantId: log.tenantId,
+    cleanupProjectId: log.cleanupProjectId ?? null,
+    userId: log.userId,
+    action: log.action,
+    entityType: log.entityType,
+    entityId: log.entityId ?? null,
+    details: log.details ?? null,
+    metadata: (log.metadata || {}) as Record<string, unknown>,
+    createdAt: log.createdAt.toISOString(),
   };
 }
 
@@ -302,6 +470,28 @@ function createEvidenceNumber(entryType: string, sequence: number) {
   return `${prefix}-${String(sequence).padStart(3, "0")}`;
 }
 
+function calculateHoursWorkedFromTimes(input: {
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+  hoursWorked?: number | null;
+}) {
+  if (input.hoursWorked !== undefined && input.hoursWorked !== null) {
+    return Math.max(0, input.hoursWorked);
+  }
+  if (!input.startTime || !input.endTime) {
+    return null;
+  }
+  const start = new Date(input.startTime);
+  const end = new Date(input.endTime);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    return null;
+  }
+  const diffHours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
+  const breakHours = Math.max(0, (input.breakMinutes || 0) / 60);
+  return Math.max(0, Number((diffHours - breakHours).toFixed(2)));
+}
+
 async function resolveUniqueSlug(tenantId: string, preferred: string) {
   let attempt = preferred;
   let counter = 2;
@@ -312,6 +502,39 @@ async function resolveUniqueSlug(tenantId: string, preferred: string) {
     counter += 1;
   }
   return null;
+}
+
+async function ensureCleanupDefaultCategories(actor: CleanupActor, scope: "item" | "documentation" | "finance") {
+  const existing = await listCleanupCategoriesForTenant({
+    tenantId: actor.tenantId,
+    scope,
+    includeHidden: true,
+  });
+  if (existing.length > 0) {
+    return existing;
+  }
+
+  const defaults = CLEANUP_CATEGORY_DEFAULTS[scope] || [];
+  if (defaults.length > 0) {
+    await createCleanupCategoryRecords(
+      defaults.map((name, index) => ({
+        tenantId: actor.tenantId,
+        scope,
+        name,
+        sortOrder: index,
+        isHidden: false,
+        isActive: true,
+        createdBy: actor.authUserId,
+        updatedBy: actor.authUserId,
+      }))
+    );
+  }
+
+  return listCleanupCategoriesForTenant({
+    tenantId: actor.tenantId,
+    scope,
+    includeHidden: true,
+  });
 }
 
 export async function listCleanupProjects(filters?: { contextType?: string | null; contextId?: string | null }) {
@@ -363,6 +586,194 @@ export async function getCleanupContextOptions(): Promise<CleanupContextOptions>
   };
 }
 
+export async function listCleanupCompanies() {
+  const actor = await requireCleanupActor();
+  const companies = await listCleanupCompaniesForTenant(getCleanupTenantScope(actor));
+  return companies.map(serializeCompany);
+}
+
+export async function createCleanupCompany(input: CleanupCompanyCreateInput) {
+  const actor = await requireCleanupActor();
+  const company = await createCleanupCompanyRecord({
+    tenantId: actor.tenantId,
+    name: requireText(input.name, "Firmanavn"),
+    isSupplier: input.isSupplier === true,
+    isActive: input.isActive !== false,
+    phone: normalizeOptionalText(input.phone),
+    email: normalizeOptionalText(input.email),
+    comment: normalizeOptionalText(input.comment),
+    createdBy: actor.authUserId,
+    updatedBy: actor.authUserId,
+  });
+  await createCleanupAuditLog(actor, {
+    entityType: "company",
+    entityId: company.id,
+    action: "CREATE",
+    details: `Opprettet firma ${company.name}`,
+  });
+  return serializeCompany(company);
+}
+
+export async function updateCleanupCompany(companyId: string, input: CleanupCompanyUpdateInput) {
+  const actor = await requireCleanupActor();
+  const company = await getCleanupCompanyByIdForTenant(companyId, getCleanupTenantScope(actor));
+  if (!company) {
+    throw new Error("Fant ikke firma");
+  }
+  const data: Record<string, unknown> = {
+    updatedBy: actor.authUserId,
+  };
+  if (input.name !== undefined) data.name = requireText(input.name, "Firmanavn");
+  if (input.isSupplier !== undefined) data.isSupplier = input.isSupplier === true;
+  if (input.isActive !== undefined) data.isActive = input.isActive !== false;
+  if (input.phone !== undefined) data.phone = normalizeOptionalText(input.phone);
+  if (input.email !== undefined) data.email = normalizeOptionalText(input.email);
+  if (input.comment !== undefined) data.comment = normalizeOptionalText(input.comment);
+  await updateCleanupCompanyRecord(companyId, company.tenantId, data);
+  const updated = await getCleanupCompanyByIdForTenant(companyId, company.tenantId);
+  await createCleanupAuditLog(actor, {
+    entityType: "company",
+    entityId: companyId,
+    action: "UPDATE",
+    details: `Oppdatert firma ${updated?.name || company.name}`,
+  });
+  return serializeCompany(updated);
+}
+
+export async function listCleanupPeople() {
+  const actor = await requireCleanupActor();
+  const people = await listCleanupPeopleForTenant(getCleanupTenantScope(actor));
+  return people.map(serializePerson);
+}
+
+export async function createCleanupPerson(input: CleanupPersonCreateInput) {
+  const actor = await requireCleanupActor();
+  const person = await createCleanupPersonRecord({
+    tenantId: actor.tenantId,
+    companyId: normalizeOptionalText(input.companyId),
+    name: requireText(input.name, "Navn"),
+    role: normalizeOptionalText(input.role),
+    phone: normalizeOptionalText(input.phone),
+    email: normalizeOptionalText(input.email),
+    standardHourlyRate: normalizeOptionalNumber(input.standardHourlyRate),
+    isActive: input.isActive !== false,
+    comment: normalizeOptionalText(input.comment),
+    createdBy: actor.authUserId,
+    updatedBy: actor.authUserId,
+  });
+  const created = await getCleanupPersonByIdForTenant(person.id, actor.tenantId);
+  await createCleanupAuditLog(actor, {
+    entityType: "person",
+    entityId: person.id,
+    action: "CREATE",
+    details: `Opprettet person ${person.name}`,
+  });
+  return serializePerson(created);
+}
+
+export async function updateCleanupPerson(personId: string, input: CleanupPersonUpdateInput) {
+  const actor = await requireCleanupActor();
+  const person = await getCleanupPersonByIdForTenant(personId, getCleanupTenantScope(actor));
+  if (!person) {
+    throw new Error("Fant ikke person");
+  }
+  const data: Record<string, unknown> = {
+    updatedBy: actor.authUserId,
+  };
+  if (input.name !== undefined) data.name = requireText(input.name, "Navn");
+  if (input.companyId !== undefined) data.companyId = normalizeOptionalText(input.companyId);
+  if (input.role !== undefined) data.role = normalizeOptionalText(input.role);
+  if (input.phone !== undefined) data.phone = normalizeOptionalText(input.phone);
+  if (input.email !== undefined) data.email = normalizeOptionalText(input.email);
+  if (input.standardHourlyRate !== undefined) data.standardHourlyRate = normalizeOptionalNumber(input.standardHourlyRate);
+  if (input.isActive !== undefined) data.isActive = input.isActive !== false;
+  if (input.comment !== undefined) data.comment = normalizeOptionalText(input.comment);
+  await updateCleanupPersonRecord(personId, person.tenantId, data);
+  const updated = await getCleanupPersonByIdForTenant(personId, person.tenantId);
+  await createCleanupAuditLog(actor, {
+    entityType: "person",
+    entityId: personId,
+    action: "UPDATE",
+    details: `Oppdatert person ${updated?.name || person.name}`,
+  });
+  return serializePerson(updated);
+}
+
+export async function listCleanupCategories(options?: { scope?: string | null; includeHidden?: boolean }) {
+  const actor = await requireCleanupActor();
+  if (options?.scope === "item" || options?.scope === "documentation" || options?.scope === "finance") {
+    await ensureCleanupDefaultCategories(actor, options.scope);
+  }
+  const categories = await listCleanupCategoriesForTenant({
+    tenantId: getCleanupTenantScope(actor),
+    scope: options?.scope,
+    includeHidden: options?.includeHidden,
+  });
+  return categories.map(serializeCategory);
+}
+
+export async function createCleanupCategory(input: CleanupCategoryCreateInput) {
+  const actor = await requireCleanupActor();
+  const existing = await listCleanupCategoriesForTenant({
+    tenantId: actor.tenantId,
+    scope: input.scope,
+    includeHidden: true,
+  });
+  const category = await createCleanupCategoryRecord({
+    tenantId: actor.tenantId,
+    scope: input.scope,
+    name: requireText(input.name, "Kategorinavn"),
+    sortOrder: input.sortOrder ?? existing.length,
+    isHidden: input.isHidden === true,
+    isActive: input.isActive !== false,
+    createdBy: actor.authUserId,
+    updatedBy: actor.authUserId,
+  });
+  await createCleanupAuditLog(actor, {
+    entityType: "category",
+    entityId: category.id,
+    action: "CREATE",
+    details: `Opprettet kategori ${category.name}`,
+    metadata: { scope: category.scope },
+  });
+  return serializeCategory(category);
+}
+
+export async function updateCleanupCategory(categoryId: string, input: CleanupCategoryUpdateInput) {
+  const actor = await requireCleanupActor();
+  const category = await getCleanupCategoryByIdForTenant(categoryId, getCleanupTenantScope(actor));
+  if (!category) {
+    throw new Error("Fant ikke kategori");
+  }
+  const data: Record<string, unknown> = {
+    updatedBy: actor.authUserId,
+  };
+  if (input.name !== undefined) data.name = requireText(input.name, "Kategorinavn");
+  if (input.sortOrder !== undefined) data.sortOrder = Math.max(0, Math.round(input.sortOrder));
+  if (input.isHidden !== undefined) data.isHidden = input.isHidden === true;
+  if (input.isActive !== undefined) data.isActive = input.isActive !== false;
+  await updateCleanupCategoryRecord(categoryId, category.tenantId, data);
+  const updated = await getCleanupCategoryByIdForTenant(categoryId, category.tenantId);
+  await createCleanupAuditLog(actor, {
+    entityType: "category",
+    entityId: categoryId,
+    action: "UPDATE",
+    details: `Oppdatert kategori ${updated?.name || category.name}`,
+    metadata: { scope: updated?.scope || category.scope },
+  });
+  return serializeCategory(updated);
+}
+
+export async function listCleanupAuditLogs(cleanupProjectId: string) {
+  const actor = await requireCleanupActor();
+  const project = await getCleanupProjectRecordForActor(actor, cleanupProjectId);
+  if (!project) {
+    throw new Error("Cleanup project not found");
+  }
+  const logs = await listCleanupAuditLogsForTenant(cleanupProjectId, project.tenantId);
+  return logs.map(serializeAuditLog);
+}
+
 export async function createCleanupProject(input: CleanupProjectCreateInput) {
   const actor = await requireCleanupActor();
   const contextType = input.contextType || "standalone";
@@ -412,6 +823,14 @@ export async function createCleanupProject(input: CleanupProjectCreateInput) {
     });
   }
 
+  await createCleanupAuditLog(actor, {
+    cleanupProjectId: created.id,
+    entityType: "project",
+    entityId: created.id,
+    action: "CREATE",
+    details: `Opprettet prosjekt ${created.name}`,
+  });
+
   return getCleanupProject(created.id);
 }
 
@@ -437,6 +856,13 @@ export async function updateCleanupProject(cleanupProjectId: string, input: Clea
   }
 
   await updateCleanupProjectRecord(cleanupProjectId, project.tenantId, data);
+  await createCleanupAuditLog(actor, {
+    cleanupProjectId,
+    entityType: "project",
+    entityId: cleanupProjectId,
+    action: "UPDATE",
+    details: `Oppdatert prosjekt ${project.name}`,
+  });
   return getCleanupProject(cleanupProjectId);
 }
 
@@ -488,6 +914,13 @@ export async function deleteCleanupProject(cleanupProjectId: string) {
   if (!project) {
     throw new Error("Cleanup project not found");
   }
+  await createCleanupAuditLog(actor, {
+    cleanupProjectId,
+    entityType: "project",
+    entityId: cleanupProjectId,
+    action: "DELETE",
+    details: `Slettet prosjekt ${project.name}`,
+  });
 
   await deleteCleanupProjectRecord(cleanupProjectId, project.tenantId);
   return { success: true };
@@ -676,18 +1109,133 @@ export async function createCleanupCost(cleanupProjectId: string, input: Cleanup
     throw new Error("Cleanup project not found");
   }
 
+  const scopedTenantId = project.tenantId;
+  const personId = normalizeOptionalText(input.personId);
+  const companyId = normalizeOptionalText(input.companyId);
+  const categoryId = normalizeOptionalText(input.categoryId);
+  const documentationEntryId = normalizeOptionalText(input.documentationEntryId);
+
+  if (personId) {
+    const person = await getCleanupPersonByIdForTenant(personId, scopedTenantId);
+    if (!person) {
+      throw new Error("Fant ikke valgt person");
+    }
+  }
+  if (companyId) {
+    const company = await getCleanupCompanyByIdForTenant(companyId, scopedTenantId);
+    if (!company) {
+      throw new Error("Fant ikke valgt firma");
+    }
+  }
+  if (categoryId) {
+    const category = await getCleanupCategoryByIdForTenant(categoryId, scopedTenantId);
+    if (!category) {
+      throw new Error("Fant ikke valgt kategori");
+    }
+  }
+  if (documentationEntryId) {
+    const entry = await getCleanupEvidenceEntryByIdForTenant(cleanupProjectId, documentationEntryId, scopedTenantId);
+    if (!entry) {
+      throw new Error("Fant ikke valgt dokumentasjon");
+    }
+  }
+
+  const hoursWorked = calculateHoursWorkedFromTimes({
+    startTime: input.startTime,
+    endTime: input.endTime,
+    breakMinutes: input.breakMinutes ?? null,
+    hoursWorked: input.hoursWorked ?? null,
+  });
+
   const cost = await createCleanupCostRecord({
-    tenantId: project.tenantId,
+    tenantId: scopedTenantId,
     cleanupProjectId,
     costType: input.costType,
     amount: input.amount,
+    entryKind: input.entryKind || "cost",
     description: input.description ?? null,
+    status: input.status ?? null,
+    quantity: normalizeOptionalNumber(input.quantity),
+    unitLabel: normalizeOptionalText(input.unitLabel),
+    startTime: input.startTime ? new Date(input.startTime) : null,
+    endTime: input.endTime ? new Date(input.endTime) : null,
+    breakMinutes: normalizeOptionalInteger(input.breakMinutes),
+    hoursWorked,
+    hourlyRate: normalizeOptionalNumber(input.hourlyRate),
+    personId,
+    companyId,
+    categoryId,
+    documentationEntryId,
     incurredAt: input.incurredAt ? new Date(input.incurredAt) : new Date(),
     createdBy: actor.authUserId,
     updatedBy: actor.authUserId,
+    metadata: input.metadata || {},
   });
 
-  return serializeCost(cost);
+  const created = await getCleanupCostByIdForTenant(cost.id, scopedTenantId);
+  await createCleanupAuditLog(actor, {
+    cleanupProjectId,
+    entityType: "finance_entry",
+    entityId: cost.id,
+    action: "CREATE",
+    details: `${formatCleanupFinanceEntryKindLabel(created?.entryKind)} registrert (${created?.company?.name || created?.person?.name || formatCleanupPaymentStatusLabel(created?.status) || created?.costType})`,
+    metadata: {
+      amount: input.amount,
+      entryKind: created?.entryKind || input.entryKind || "cost",
+    },
+  });
+  return serializeCost(created);
+}
+
+export async function updateCleanupCost(cleanupProjectId: string, costId: string, input: CleanupCostUpdateInput) {
+  const actor = await requireCleanupActor();
+  const project = await getCleanupProjectRecordForActor(actor, cleanupProjectId);
+  if (!project) {
+    throw new Error("Cleanup project not found");
+  }
+  const current = await getCleanupCostByIdForTenant(costId, project.tenantId);
+  if (!current || current.cleanupProjectId !== cleanupProjectId) {
+    throw new Error("Fant ikke regnskapslinje");
+  }
+  const data: Record<string, unknown> = {
+    updatedBy: actor.authUserId,
+  };
+  if (input.costType !== undefined) data.costType = input.costType;
+  if (input.entryKind !== undefined) data.entryKind = input.entryKind;
+  if (input.amount !== undefined) data.amount = input.amount;
+  if (input.description !== undefined) data.description = normalizeOptionalText(input.description);
+  if (input.status !== undefined) data.status = normalizeOptionalText(input.status);
+  if (input.quantity !== undefined) data.quantity = normalizeOptionalNumber(input.quantity);
+  if (input.unitLabel !== undefined) data.unitLabel = normalizeOptionalText(input.unitLabel);
+  if (input.startTime !== undefined) data.startTime = input.startTime ? new Date(input.startTime) : null;
+  if (input.endTime !== undefined) data.endTime = input.endTime ? new Date(input.endTime) : null;
+  if (input.breakMinutes !== undefined) data.breakMinutes = normalizeOptionalInteger(input.breakMinutes);
+  if (input.hourlyRate !== undefined) data.hourlyRate = normalizeOptionalNumber(input.hourlyRate);
+  if (input.personId !== undefined) data.personId = normalizeOptionalText(input.personId);
+  if (input.companyId !== undefined) data.companyId = normalizeOptionalText(input.companyId);
+  if (input.categoryId !== undefined) data.categoryId = normalizeOptionalText(input.categoryId);
+  if (input.documentationEntryId !== undefined) data.documentationEntryId = normalizeOptionalText(input.documentationEntryId);
+  if (input.incurredAt !== undefined) data.incurredAt = input.incurredAt ? new Date(input.incurredAt) : new Date();
+  if (input.metadata !== undefined) data.metadata = input.metadata;
+  const recalculatedHours = calculateHoursWorkedFromTimes({
+    startTime: input.startTime !== undefined ? input.startTime : current.startTime?.toISOString?.() || null,
+    endTime: input.endTime !== undefined ? input.endTime : current.endTime?.toISOString?.() || null,
+    breakMinutes: input.breakMinutes !== undefined ? input.breakMinutes : current.breakMinutes,
+    hoursWorked: input.hoursWorked !== undefined ? input.hoursWorked : current.hoursWorked === null || current.hoursWorked === undefined ? null : toNumber(current.hoursWorked),
+  });
+  if (input.hoursWorked !== undefined || input.startTime !== undefined || input.endTime !== undefined || input.breakMinutes !== undefined) {
+    data.hoursWorked = recalculatedHours;
+  }
+  await updateCleanupCostRecord(costId, project.tenantId, data);
+  const updated = await getCleanupCostByIdForTenant(costId, project.tenantId);
+  await createCleanupAuditLog(actor, {
+    cleanupProjectId,
+    entityType: "finance_entry",
+    entityId: costId,
+    action: "UPDATE",
+    details: `${formatCleanupFinanceEntryKindLabel(updated?.entryKind)} oppdatert`,
+  });
+  return serializeCost(updated);
 }
 
 export async function getCleanupReport(cleanupProjectId: string): Promise<CleanupReportSummary> {

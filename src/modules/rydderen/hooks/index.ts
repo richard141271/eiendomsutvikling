@@ -3,13 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cleanupApiClient } from "@/src/modules/rydderen/api/client";
 import type {
+  CleanupAuditLog,
+  CleanupCategory,
+  CleanupCategoryCreateInput,
+  CleanupCategoryUpdateInput,
+  CleanupCompany,
+  CleanupCompanyCreateInput,
+  CleanupCompanyUpdateInput,
   CleanupCost,
   CleanupCostCreateInput,
+  CleanupCostUpdateInput,
   CleanupEvidenceEntry,
   CleanupEvidenceMap,
   CleanupEvidenceMapUpsertInput,
   CleanupItem,
   CleanupItemUpdateInput,
+  CleanupPersonCreateInput,
+  CleanupPersonRegistry,
+  CleanupPersonUpdateInput,
   CleanupProject,
   CleanupProjectCreateInput,
   CleanupProjectUpdateInput,
@@ -23,6 +34,10 @@ const cleanupReportCache = new Map<string, CleanupReportSummary>();
 const cleanupCostsCache = new Map<string, CleanupCost[]>();
 const cleanupDocumentationEntriesCache = new Map<string, CleanupEvidenceEntry[]>();
 const cleanupDocumentationMapCache = new Map<string, CleanupEvidenceMap | null>();
+const cleanupCompaniesCache = new Map<string, CleanupCompany[]>();
+const cleanupPeopleCache = new Map<string, CleanupPersonRegistry[]>();
+const cleanupCategoriesCache = new Map<string, CleanupCategory[]>();
+const cleanupAuditLogsCache = new Map<string, CleanupAuditLog[]>();
 
 type PendingDocumentationImageRecord = {
   key: string;
@@ -117,6 +132,10 @@ function reportDebugEvent(hypothesisId: "A" | "B" | "C" | "D" | "E", location: s
     keepalive: true,
   }).catch(() => undefined);
   // #endregion
+}
+
+function getCleanupCategoryCacheKey(scope?: string | null, includeHidden?: boolean) {
+  return `${scope || "all"}:${includeHidden ? "hidden" : "visible"}`;
 }
 
 function getProjectListCacheKey(filters?: { contextType?: string | null; contextId?: string | null }) {
@@ -737,7 +756,225 @@ export function useCleanupCosts(cleanupProjectId: string) {
     [cleanupProjectId]
   );
 
-  return { costs, loading, saving, error, refresh, addCost };
+  const updateCost = useCallback(
+    async (costId: string, input: CleanupCostUpdateInput) => {
+      try {
+        setSaving(true);
+        const updated = await cleanupApiClient.updateCost(cleanupProjectId, costId, input);
+        setCosts((current) => {
+          const nextCosts = current.map((entry) => (entry.id === costId ? updated : entry));
+          cleanupCostsCache.set(cleanupProjectId, nextCosts);
+          return nextCosts;
+        });
+        return updated;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [cleanupProjectId]
+  );
+
+  return { costs, loading, saving, error, refresh, addCost, updateCost };
+}
+
+export function useCleanupCompanies() {
+  const cacheKey = "all";
+  const cachedCompanies = cleanupCompaniesCache.get(cacheKey) ?? [];
+  const hasCachedCompanies = cachedCompanies.length > 0;
+  const [companies, setCompanies] = useState<CleanupCompany[]>(cachedCompanies);
+  const [loading, setLoading] = useState(!hasCachedCompanies);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const nextCompanies = await cleanupApiClient.listCompanies();
+      cleanupCompaniesCache.set(cacheKey, nextCompanies);
+      setCompanies(nextCompanies);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kunne ikke hente firmaer");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const createCompany = useCallback(async (input: CleanupCompanyCreateInput) => {
+    try {
+      setSaving(true);
+      const created = await cleanupApiClient.createCompany(input);
+      setCompanies((current) => {
+        const next = [...current, created].sort((left, right) => left.name.localeCompare(right.name, "no"));
+        cleanupCompaniesCache.set(cacheKey, next);
+        return next;
+      });
+      return created;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const updateCompany = useCallback(async (companyId: string, input: CleanupCompanyUpdateInput) => {
+    try {
+      setSaving(true);
+      const updated = await cleanupApiClient.updateCompany(companyId, input);
+      setCompanies((current) => {
+        const next = current.map((entry) => (entry.id === companyId ? updated : entry));
+        cleanupCompaniesCache.set(cacheKey, next);
+        return next;
+      });
+      return updated;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  return { companies, loading, saving, error, refresh, createCompany, updateCompany };
+}
+
+export function useCleanupPeople() {
+  const cacheKey = "all";
+  const cachedPeople = cleanupPeopleCache.get(cacheKey) ?? [];
+  const hasCachedPeople = cachedPeople.length > 0;
+  const [people, setPeople] = useState<CleanupPersonRegistry[]>(cachedPeople);
+  const [loading, setLoading] = useState(!hasCachedPeople);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const nextPeople = await cleanupApiClient.listPeople();
+      cleanupPeopleCache.set(cacheKey, nextPeople);
+      setPeople(nextPeople);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kunne ikke hente personer");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const createPerson = useCallback(async (input: CleanupPersonCreateInput) => {
+    try {
+      setSaving(true);
+      const created = await cleanupApiClient.createPerson(input);
+      setPeople((current) => {
+        const next = [...current, created].sort((left, right) => left.name.localeCompare(right.name, "no"));
+        cleanupPeopleCache.set(cacheKey, next);
+        return next;
+      });
+      return created;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const updatePerson = useCallback(async (personId: string, input: CleanupPersonUpdateInput) => {
+    try {
+      setSaving(true);
+      const updated = await cleanupApiClient.updatePerson(personId, input);
+      setPeople((current) => {
+        const next = current.map((entry) => (entry.id === personId ? updated : entry));
+        cleanupPeopleCache.set(cacheKey, next);
+        return next;
+      });
+      return updated;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  return { people, loading, saving, error, refresh, createPerson, updatePerson };
+}
+
+export function useCleanupCategories(options?: { scope?: string | null; includeHidden?: boolean }) {
+  const cacheKey = getCleanupCategoryCacheKey(options?.scope, options?.includeHidden);
+  const cachedCategories = cleanupCategoriesCache.get(cacheKey) ?? [];
+  const hasCachedCategories = cachedCategories.length > 0;
+  const [categories, setCategories] = useState<CleanupCategory[]>(cachedCategories);
+  const [loading, setLoading] = useState(!hasCachedCategories);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const nextCategories = await cleanupApiClient.listCategories(options);
+      cleanupCategoriesCache.set(cacheKey, nextCategories);
+      setCategories(nextCategories);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kunne ikke hente kategorier");
+    } finally {
+      setLoading(false);
+    }
+  }, [cacheKey, options]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const createCategory = useCallback(async (input: CleanupCategoryCreateInput) => {
+    try {
+      setSaving(true);
+      const created = await cleanupApiClient.createCategory(input);
+      await refresh();
+      return created;
+    } finally {
+      setSaving(false);
+    }
+  }, [refresh]);
+
+  const updateCategory = useCallback(async (categoryId: string, input: CleanupCategoryUpdateInput) => {
+    try {
+      setSaving(true);
+      const updated = await cleanupApiClient.updateCategory(categoryId, input);
+      await refresh();
+      return updated;
+    } finally {
+      setSaving(false);
+    }
+  }, [refresh]);
+
+  return { categories, loading, saving, error, refresh, createCategory, updateCategory };
+}
+
+export function useCleanupAuditLogs(cleanupProjectId: string) {
+  const cachedLogs = cleanupAuditLogsCache.get(cleanupProjectId) ?? [];
+  const hasCachedLogs = cachedLogs.length > 0;
+  const [logs, setLogs] = useState<CleanupAuditLog[]>(cachedLogs);
+  const [loading, setLoading] = useState(!hasCachedLogs);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const nextLogs = await cleanupApiClient.listAuditLogs(cleanupProjectId);
+      cleanupAuditLogsCache.set(cleanupProjectId, nextLogs);
+      setLogs(nextLogs);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kunne ikke hente historikk");
+    } finally {
+      setLoading(false);
+    }
+  }, [cleanupProjectId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return { logs, loading, error, refresh };
 }
 
 export function useCleanupFilters(items: CleanupItem[]) {

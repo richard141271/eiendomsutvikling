@@ -855,6 +855,7 @@ model CleanupProject {
   links          CleanupProjectLink[]
   evidenceEntries CleanupEvidenceEntry[]
   evidenceMaps    CleanupEvidenceMap[]
+  auditLogs       CleanupAuditLog[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -902,17 +903,120 @@ model CleanupProjectCost {
   cleanupProjectId String         @db.Uuid @map("cleanup_project_id")
   cleanupProject   CleanupProject @relation(fields: [cleanupProjectId], references: [id], onDelete: Cascade)
   costType         String         @map("cost_type")
+  entryKind        String         @default("cost") @map("entry_kind")
   amount           Decimal        @db.Decimal(12, 2) @map("amount")
   description      String?        @map("description")
+  status           String?        @map("status")
+  quantity         Decimal?       @db.Decimal(12, 2) @map("quantity")
+  unitLabel        String?        @map("unit_label")
+  startTime        DateTime?      @map("start_time")
+  endTime          DateTime?      @map("end_time")
+  breakMinutes     Int?           @map("break_minutes")
+  hoursWorked      Decimal?       @db.Decimal(12, 2) @map("hours_worked")
+  hourlyRate       Decimal?       @db.Decimal(12, 2) @map("hourly_rate")
+  personId         String?        @db.Uuid @map("person_id")
+  person           CleanupPersonRegistry? @relation(fields: [personId], references: [id], onDelete: SetNull)
+  companyId        String?        @db.Uuid @map("company_id")
+  company          CleanupCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  categoryId       String?        @db.Uuid @map("category_id")
+  category         CleanupCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  documentationEntryId String?    @db.Uuid @map("documentation_entry_id")
+  documentationEntry CleanupEvidenceEntry? @relation(fields: [documentationEntryId], references: [id], onDelete: SetNull)
   incurredAt       DateTime       @default(now()) @map("incurred_at")
   createdBy        String         @db.Uuid @map("created_by")
   updatedBy        String?        @db.Uuid @map("updated_by")
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
+  metadata         Json           @default("{}") @map("metadata")
 
   @@index([cleanupProjectId])
+  @@index([cleanupProjectId, entryKind])
   @@index([costType])
+  @@index([personId])
+  @@index([companyId])
+  @@index([categoryId])
   @@map("cleanup_project_costs")
+}
+
+model CleanupCompany {
+  id          String                 @id @default(uuid()) @db.Uuid @map("id")
+  tenantId    String                 @db.Uuid @map("tenant_id")
+  name        String                 @map("name")
+  isSupplier  Boolean                @default(false) @map("is_supplier")
+  isActive    Boolean                @default(true) @map("is_active")
+  phone       String?                @map("phone")
+  email       String?                @map("email")
+  comment     String?                @map("comment")
+  createdBy   String                 @db.Uuid @map("created_by")
+  updatedBy   String?                @db.Uuid @map("updated_by")
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+  people      CleanupPersonRegistry[]
+  costs       CleanupProjectCost[]
+
+  @@index([tenantId, name])
+  @@index([tenantId, isSupplier])
+  @@map("cleanup_companies")
+}
+
+model CleanupPersonRegistry {
+  id                 String               @id @default(uuid()) @db.Uuid @map("id")
+  tenantId           String               @db.Uuid @map("tenant_id")
+  companyId          String?              @db.Uuid @map("company_id")
+  company            CleanupCompany?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  name               String               @map("name")
+  role               String?              @map("role")
+  phone              String?              @map("phone")
+  email              String?              @map("email")
+  standardHourlyRate Decimal?             @db.Decimal(12, 2) @map("standard_hourly_rate")
+  isActive           Boolean              @default(true) @map("is_active")
+  comment            String?              @map("comment")
+  createdBy          String               @db.Uuid @map("created_by")
+  updatedBy          String?              @db.Uuid @map("updated_by")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  costs              CleanupProjectCost[]
+
+  @@index([tenantId, name])
+  @@index([companyId])
+  @@map("cleanup_people")
+}
+
+model CleanupCategory {
+  id         String               @id @default(uuid()) @db.Uuid @map("id")
+  tenantId   String               @db.Uuid @map("tenant_id")
+  scope      String               @default("shared") @map("scope")
+  name       String               @map("name")
+  sortOrder  Int                  @default(0) @map("sort_order")
+  isHidden   Boolean              @default(false) @map("is_hidden")
+  isActive   Boolean              @default(true) @map("is_active")
+  createdBy  String               @db.Uuid @map("created_by")
+  updatedBy  String?              @db.Uuid @map("updated_by")
+  createdAt  DateTime             @default(now()) @map("created_at")
+  updatedAt  DateTime             @updatedAt @map("updated_at")
+  costs      CleanupProjectCost[]
+
+  @@index([tenantId, scope, sortOrder])
+  @@unique([tenantId, scope, name])
+  @@map("cleanup_categories")
+}
+
+model CleanupAuditLog {
+  id               String         @id @default(uuid()) @db.Uuid @map("id")
+  tenantId         String         @db.Uuid @map("tenant_id")
+  cleanupProjectId String?        @db.Uuid @map("cleanup_project_id")
+  cleanupProject   CleanupProject? @relation(fields: [cleanupProjectId], references: [id], onDelete: Cascade)
+  userId           String         @db.Uuid @map("user_id")
+  action           String         @map("action")
+  entityType       String         @map("entity_type")
+  entityId         String?        @map("entity_id")
+  details          String?        @map("details")
+  metadata         Json           @default("{}") @map("metadata")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([cleanupProjectId, createdAt(sort: Desc)])
+  @@map("cleanup_audit_logs")
 }
 
 model CleanupProjectLink {
@@ -951,6 +1055,7 @@ model CleanupEvidenceEntry {
   updatedAt        DateTime                   @updatedAt @map("updated_at")
   metadata         Json                       @default("{}") @map("metadata")
   images           CleanupEvidenceEntryImage[]
+  financeEntries   CleanupProjectCost[]
 
   @@unique([cleanupProjectId, entryType, sequence])
   @@unique([cleanupProjectId, entryNumber])

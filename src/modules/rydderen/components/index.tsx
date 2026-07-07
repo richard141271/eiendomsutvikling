@@ -338,6 +338,7 @@ export function RydderenRegisterFlow(props: {
   previewUrl?: string | null;
   projectName?: string | null;
   category?: string | null;
+  categories?: string[];
   step: "camera" | "category" | "action";
   saving?: boolean;
   error?: string | null;
@@ -353,6 +354,7 @@ export function RydderenRegisterFlow(props: {
   const categorySectionRef = useRef<HTMLElement | null>(null);
   const categoryButtonsRef = useRef<HTMLDivElement | null>(null);
   const actionSectionRef = useRef<HTMLElement | null>(null);
+  const categories = props.categories?.length ? props.categories : DEFAULT_RYDDEREN_CATEGORIES;
 
   useEffect(() => {
     if (!props.autoOpenCameraCount || props.step !== "camera") {
@@ -437,7 +439,7 @@ export function RydderenRegisterFlow(props: {
             </div>
           ) : null}
           <div ref={categoryButtonsRef} className="grid grid-cols-2 gap-3">
-            {DEFAULT_RYDDEREN_CATEGORIES.map((category) => (
+            {categories.map((category) => (
               <button
                 key={category}
                 type="button"
