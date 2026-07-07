@@ -10,6 +10,32 @@ const CLEANUP_SIGNED_URL_TTL_SECONDS = 3600;
 const CLEANUP_SIGNED_URL_CACHE_MS = 45 * 60 * 1000;
 const cleanupSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
+function isMissingCleanupAccountingSchemaError(error: unknown) {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const message = error.message || "";
+  return (
+    message.includes("cleanup_audit_logs") ||
+    message.includes("cleanup_companies") ||
+    message.includes("cleanup_people") ||
+    message.includes("cleanup_categories") ||
+    message.includes("entry_kind") ||
+    message.includes("status") ||
+    message.includes("quantity") ||
+    message.includes("unit_label") ||
+    message.includes("start_time") ||
+    message.includes("end_time") ||
+    message.includes("break_minutes") ||
+    message.includes("hours_worked") ||
+    message.includes("hourly_rate") ||
+    message.includes("person_id") ||
+    message.includes("company_id") ||
+    message.includes("category_id") ||
+    message.includes("documentation_entry_id")
+  );
+}
+
 function withOptionalTenantScope(where: Record<string, unknown>, tenantId?: string | null) {
   if (tenantId) {
     where.tenantId = tenantId;
@@ -26,37 +52,68 @@ export async function listCleanupProjectsByTenant(params: {
   if (params.contextType) where.contextType = params.contextType;
   if (params.contextId) where.contextId = params.contextId;
 
-  return (prisma as any).cleanupProject.findMany({
-    where,
-    include: {
-      items: { select: { id: true, action: true, value: true } },
-      costs: { select: { id: true, amount: true, entryKind: true } },
-      links: true,
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  try {
+    return (prisma as any).cleanupProject.findMany({
+      where,
+      include: {
+        items: { select: { id: true, action: true, value: true } },
+        costs: { select: { id: true, amount: true, entryKind: true } },
+        links: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  } catch (error) {
+    if (!isMissingCleanupAccountingSchemaError(error)) {
+      throw error;
+    }
+    return (prisma as any).cleanupProject.findMany({
+      where,
+      include: {
+        items: { select: { id: true, action: true, value: true } },
+        costs: { select: { id: true, amount: true } },
+        links: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  }
 }
 
 export async function getCleanupProjectByIdForTenant(cleanupProjectId: string, tenantId?: string | null) {
-  return (prisma as any).cleanupProject.findFirst({
-    where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
-    include: {
-      items: { orderBy: { itemNumber: "asc" } },
-      costs: {
-        include: {
-          person: true,
-          company: true,
-          category: true,
+  try {
+    return (prisma as any).cleanupProject.findFirst({
+      where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
+      include: {
+        items: { orderBy: { itemNumber: "asc" } },
+        costs: {
+          include: {
+            person: true,
+            company: true,
+            category: true,
+          },
+          orderBy: { incurredAt: "desc" },
         },
-        orderBy: { incurredAt: "desc" },
+        links: true,
+        auditLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
       },
-      links: true,
-      auditLogs: {
-        orderBy: { createdAt: "desc" },
-        take: 50,
+    });
+  } catch (error) {
+    if (!isMissingCleanupAccountingSchemaError(error)) {
+      throw error;
+    }
+    return (prisma as any).cleanupProject.findFirst({
+      where: withOptionalTenantScope({ id: cleanupProjectId }, tenantId),
+      include: {
+        items: { orderBy: { itemNumber: "asc" } },
+        costs: {
+          orderBy: { incurredAt: "desc" },
+        },
+        links: true,
       },
-    },
-  });
+    });
+  }
 }
 
 export async function createCleanupProjectRecord(data: Record<string, unknown>) {
@@ -262,15 +319,25 @@ export async function updateCleanupItemRecord(cleanupProjectId: string, itemId: 
 }
 
 export async function listCleanupCostsForTenant(cleanupProjectId: string, tenantId?: string | null) {
-  return (prisma as any).cleanupProjectCost.findMany({
-    where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
-    include: {
-      person: true,
-      company: true,
-      category: true,
-    },
-    orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
-  });
+  try {
+    return (prisma as any).cleanupProjectCost.findMany({
+      where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
+      include: {
+        person: true,
+        company: true,
+        category: true,
+      },
+      orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
+    });
+  } catch (error) {
+    if (!isMissingCleanupAccountingSchemaError(error)) {
+      throw error;
+    }
+    return (prisma as any).cleanupProjectCost.findMany({
+      where: withOptionalTenantScope({ cleanupProjectId }, tenantId),
+      orderBy: [{ incurredAt: "desc" }, { createdAt: "desc" }],
+    });
+  }
 }
 
 export async function createCleanupCostRecord(data: Record<string, unknown>) {
@@ -285,14 +352,23 @@ export async function updateCleanupCostRecord(costId: string, tenantId: string |
 }
 
 export async function getCleanupCostByIdForTenant(costId: string, tenantId?: string | null) {
-  return (prisma as any).cleanupProjectCost.findFirst({
-    where: withOptionalTenantScope({ id: costId }, tenantId),
-    include: {
-      person: true,
-      company: true,
-      category: true,
-    },
-  });
+  try {
+    return (prisma as any).cleanupProjectCost.findFirst({
+      where: withOptionalTenantScope({ id: costId }, tenantId),
+      include: {
+        person: true,
+        company: true,
+        category: true,
+      },
+    });
+  } catch (error) {
+    if (!isMissingCleanupAccountingSchemaError(error)) {
+      throw error;
+    }
+    return (prisma as any).cleanupProjectCost.findFirst({
+      where: withOptionalTenantScope({ id: costId }, tenantId),
+    });
+  }
 }
 
 export async function listCleanupContextOptionsFromDb() {
