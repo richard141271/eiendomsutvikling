@@ -4,6 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase-server";
 
+async function requireUser() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
+
 export async function createDevNote(content: string, author: string = "Anonym", imageUrl?: string | null) {
   try {
     const supabase = createClient();
@@ -27,6 +34,7 @@ export async function createDevNote(content: string, author: string = "Anonym", 
 
 export async function getDevNotes() {
   try {
+    await requireUser();
     const notes = await prisma.devNote.findMany({
       orderBy: {
         createdAt: "desc",
@@ -58,6 +66,7 @@ export async function deleteDevNote(id: string) {
 
 export async function getDevNotesCounts() {
   try {
+    await requireUser();
     const [systemNotesCount, userNotesCount] = await Promise.all([
       prisma.devNote.count({
         where: {
@@ -97,6 +106,7 @@ export async function getDevNotesCounts() {
 export async function getUnresolvedDevNotesCount() {
   // Deprecated, keeping for backward compatibility but redirecting to total
   try {
+    await requireUser();
     const count = await prisma.devNote.count({
       where: {
         isResolved: false,

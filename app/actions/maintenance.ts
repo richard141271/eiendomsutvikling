@@ -1,10 +1,19 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
+
+async function requireUser() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
 
 export async function getMaintenanceCounts() {
   try {
+    await requireUser();
     const count = await prisma.maintenanceRequest.count({
       where: {
         status: {
@@ -45,6 +54,7 @@ export async function updateMaintenanceStatus(formData: FormData): Promise<void>
   }
 
   try {
+    await requireUser();
     await prisma.maintenanceRequest.update({
       where: { id },
       data: { status: status as any },

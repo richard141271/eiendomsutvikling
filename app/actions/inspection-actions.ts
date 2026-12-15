@@ -6,6 +6,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { InspectionType } from "@prisma/client";
 
+async function requireUser() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
+
 export async function createInspectionProtocol(contractId: string, type: InspectionType) {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -61,6 +68,7 @@ export async function createInspectionProtocol(contractId: string, type: Inspect
 }
 
 export async function updateCheckpoint(checkpointId: string, data: { status: string, notes?: string }) {
+    await requireUser();
     await prisma.inspectionCheckpoint.update({
         where: { id: checkpointId },
         data
@@ -70,6 +78,7 @@ export async function updateCheckpoint(checkpointId: string, data: { status: str
 
 export async function addCheckpointImage(checkpointId: string, url: string) {
     try {
+        await requireUser();
         await prisma.checkpointImage.create({
             data: {
                 checkpointId,
@@ -86,6 +95,7 @@ export async function addCheckpointImage(checkpointId: string, url: string) {
 
 export async function deleteCheckpointImage(imageId: string) {
     try {
+        await requireUser();
         await prisma.checkpointImage.delete({
             where: { id: imageId }
         });
@@ -102,6 +112,7 @@ export async function updateProtocolDetails(protocolId: string, data: {
     keysHandedOver?: number,
     notes?: string 
 }) {
+    await requireUser();
     await prisma.inspectionProtocol.update({
         where: { id: protocolId },
         data
@@ -110,6 +121,7 @@ export async function updateProtocolDetails(protocolId: string, data: {
 }
 
 export async function signProtocol(protocolId: string, role: 'OWNER' | 'TENANT') {
+    await requireUser();
     const data = role === 'OWNER' 
         ? { signedByOwner: true } 
         : { signedByTenant: true };

@@ -1,8 +1,16 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase-server";
 import { RoomType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+
+async function requireUser() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
 
 export async function saveRoomData(
   unitId: string,
@@ -11,6 +19,7 @@ export async function saveRoomData(
   description: string
 ) {
   try {
+    await requireUser();
     // Find or create the room
     // Note: In a real app we might want to be more specific than just name matching
     // but for this wizard flow, name matching per unit is sufficient
@@ -133,6 +142,7 @@ export async function generateShowcaseReport(
   details: Record<string, string> = {}
 ) {
   try {
+    await requireUser();
     const unit = await prisma.unit.findUnique({
       where: { id: unitId },
       include: {

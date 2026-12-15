@@ -25,9 +25,9 @@ export default function NewMaintenancePage() {
     const init = async () => {
       try {
         // Fetch current user
-        const userRes = await fetch("/api/debug/user-info");
+        const userRes = await fetch("/api/me");
         const userData = await userRes.json();
-        const user = userData.prismaUserByAuth;
+        const user = userData.user;
         setCurrentUser(user);
 
         if (user?.role === "TENANT") {

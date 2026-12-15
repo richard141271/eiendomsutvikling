@@ -1,9 +1,17 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
 import { ClaimStatus, EvidenceRole } from "@prisma/client";
 import { z } from "zod";
+
+async function requireUser() {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
 
 const claimSchema = z.object({
   projectId: z.string(),
@@ -15,6 +23,7 @@ const claimSchema = z.object({
 
 export async function createClaim(data: z.infer<typeof claimSchema>) {
   try {
+    await requireUser();
     const claim = await prisma.claim.create({
       data: {
         projectId: data.projectId,
@@ -34,6 +43,7 @@ export async function createClaim(data: z.infer<typeof claimSchema>) {
 
 export async function updateClaim(id: string, data: Partial<z.infer<typeof claimSchema>>) {
   try {
+    await requireUser();
     const claim = await prisma.claim.update({
       where: { id },
       data: {
@@ -53,6 +63,7 @@ export async function updateClaim(id: string, data: Partial<z.infer<typeof claim
 
 export async function deleteClaim(id: string, projectId: string) {
   try {
+    await requireUser();
     await prisma.claim.delete({
       where: { id },
     });
@@ -66,6 +77,7 @@ export async function deleteClaim(id: string, projectId: string) {
 
 export async function linkEvidenceToClaim(claimId: string, evidenceId: string, role: EvidenceRole, projectId: string) {
   try {
+    await requireUser();
     const existing = await prisma.claimEvidence.findUnique({
       where: {
         claimId_evidenceId: {
@@ -101,6 +113,7 @@ export async function linkEvidenceToClaim(claimId: string, evidenceId: string, r
 
 export async function unlinkEvidenceFromClaim(claimId: string, evidenceId: string, projectId: string) {
   try {
+    await requireUser();
     await prisma.claimEvidence.delete({
       where: {
         claimId_evidenceId: {
@@ -119,6 +132,7 @@ export async function unlinkEvidenceFromClaim(claimId: string, evidenceId: strin
 
 export async function getClaims(projectId: string) {
   try {
+    await requireUser();
     const claims = await prisma.claim.findMany({
       where: { projectId },
       include: {

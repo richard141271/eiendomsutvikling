@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase-server";
 import { NextResponse } from "next/server";
 import { Resend } from 'resend';
 import { InviteEmail } from '@/components/emails/invite-email';
@@ -10,6 +11,18 @@ export async function POST(
   { params }: { params: { id: string } }
 ) {
   try {
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
+    if (!dbUser) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const body = await request.json();
     const { 
       name, 
@@ -39,6 +52,14 @@ export async function POST(
         { error: "Enhet ikke funnet" },
         { status: 404 }
       );
+    }
+
+    // Kun eieren av eiendommen (eller admin) kan invitere leietaker.
+    const isOwner = unit.property.ownerId === dbUser.id;
+    const isAdmin = dbUser.role === "ADMIN";
+
+    if (!isOwner && !isAdmin) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     // 1. Find or create tenant user
