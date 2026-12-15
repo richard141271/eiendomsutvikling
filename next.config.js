@@ -17,6 +17,7 @@ function resolveCommit() {
 const commit = resolveCommit();
 
 const nextConfig = {
+  output: 'standalone',
   env: {
     NEXT_PUBLIC_APP_COMMIT: commit,
   },
@@ -36,7 +37,7 @@ const nextConfig = {
     remotePatterns: [
       {
         protocol: 'https',
-        hostname: 'tnirkokakdwhorksxfrn.supabase.co',
+        hostname: 'eiendom.kias.no',
         port: '',
         pathname: '/storage/v1/object/public/**',
       },

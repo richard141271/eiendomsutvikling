@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import Image from "next/image";
 
 interface ImageUploadProps {
   value?: string | null;
@@ -18,6 +17,11 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
   const [preview, setPreview] = useState<string | null>(value || null);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
   const [uploadComplete, setUploadComplete] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = useId();
 
   useEffect(() => {
     if (!uploading) {
@@ -65,7 +69,7 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx?.drawImage(img, 0, 0, width, height);
-          
+
           canvas.toBlob((blob) => {
             if (blob) resolve(blob);
             else reject(new Error('Canvas to Blob failed'));
@@ -77,13 +81,17 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
     });
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    if (!files.length) return;
+  const uploadFiles = async (files: File[]) => {
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (!images.length) {
+      setError("Vennligst velg en bildefil (PNG, JPG eller GIF).");
+      return;
+    }
 
-    const selectedFiles = allowMultiple ? files : [files[0]];
+    const selectedFiles = allowMultiple ? images : [images[0]];
 
     setUploading(true);
+    setError(null);
     setUploadProgress({ current: 0, total: selectedFiles.length });
     setUploadComplete(false);
 
@@ -113,15 +121,15 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
 
         const data = await res.json();
         onChange(data.imageUrl);
-        
+
         completedCount++;
         setUploadProgress({ current: completedCount, total: selectedFiles.length });
       }
-      
+
       setUploadComplete(true);
-    } catch (error) {
-      console.error("Error uploading image:", error);
-      alert(`Kunne ikke laste opp bilde: ${error instanceof Error ? error.message : "Ukjent feil"}`);
+    } catch (err) {
+      console.error("Error uploading image:", err);
+      setError(`Kunne ikke laste opp bilde: ${err instanceof Error ? err.message : "Ukjent feil"}`);
       setPreview(value || null); // Revert preview
       setUploadProgress(null);
     } finally {
@@ -130,17 +138,49 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
     }
   };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    // Reset so picking the same file again still triggers onChange
+    e.target.value = "";
+    if (files.length) uploadFiles(files);
+  };
+
+  const openFilePicker = () => {
+    if (!uploading) inputRef.current?.click();
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (uploading) return;
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (uploading) return;
+    const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    if (files.length) uploadFiles(files);
+  };
+
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
+      <Label htmlFor={inputId}>{label}</Label>
       <div className="flex flex-col gap-4">
         {preview ? (
           <div className="relative aspect-video w-full max-w-sm overflow-hidden rounded-lg border bg-muted">
-            <Image
+            <img
               src={preview}
-              alt="Preview"
-              fill
-              className="object-cover"
+              alt="Forhåndsvisning"
+              className="h-full w-full object-cover"
             />
             <Button
               type="button"
@@ -156,29 +196,50 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
             </Button>
           </div>
         ) : (
-          <div className="flex items-center justify-center w-full max-w-sm p-6 border-2 border-dashed rounded-lg border-muted-foreground/25 bg-muted/50 hover:bg-muted/75 transition-colors">
-            <div className="text-center">
+          <div
+            role="button"
+            tabIndex={0}
+            aria-disabled={uploading}
+            onClick={openFilePicker}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openFilePicker();
+              }
+            }}
+            onDragOver={handleDragOver}
+            onDragEnter={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`flex cursor-pointer items-center justify-center w-full max-w-sm p-6 border-2 border-dashed rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              isDragging
+                ? "border-primary bg-primary/10"
+                : "border-muted-foreground/25 bg-muted/50 hover:bg-muted/75"
+            } ${uploading ? "pointer-events-none opacity-60" : ""}`}
+          >
+            <div className="text-center pointer-events-none">
               <div className="mt-2 flex text-sm leading-6 text-muted-foreground">
-                <label
-                  htmlFor="file-upload"
-                  className="relative cursor-pointer rounded-md font-semibold text-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 hover:text-primary/80"
-                >
-                  <span>Last opp et bilde</span>
-                  <input
-                    id="file-upload"
-                    name="file-upload"
-                    type="file"
-                    className="sr-only"
-                    accept="image/*"
-                    multiple={allowMultiple}
-                    onChange={handleFileChange}
-                    disabled={uploading}
-                  />
-                </label>
+                <span className="relative rounded-md font-semibold text-primary">
+                  {isDragging ? "Slipp bildet her" : uploading ? "Laster opp..." : "Last opp et bilde"}
+                </span>
               </div>
-              <p className="text-xs text-muted-foreground">PNG, JPG, GIF opp til 10MB</p>
+              <p className="text-xs text-muted-foreground">Klikk her eller dra et bilde inn i boksen · PNG, JPG, GIF opp til 10MB</p>
             </div>
           </div>
+        )}
+        <input
+          ref={inputRef}
+          id={inputId}
+          name="file-upload"
+          type="file"
+          className="sr-only"
+          accept="image/*"
+          multiple={allowMultiple}
+          onChange={handleFileChange}
+          disabled={uploading}
+        />
+        {error && (
+          <p className="text-sm text-red-600 font-medium">{error}</p>
         )}
         {uploading && uploadProgress && (
           <p className="text-sm text-muted-foreground animate-pulse">
@@ -200,7 +261,7 @@ export function ImageUpload({ value, onChange, label = "Bilde", onUploadStatusCh
             >
               <polyline points="20 6 9 17 4 12" />
             </svg>
-            Alle {uploadProgress.total} bilder lastet opp!
+            {uploadProgress.total === 1 ? "Bilde lastet opp!" : `Alle ${uploadProgress.total} bilder lastet opp!`}
           </p>
         )}
       </div>

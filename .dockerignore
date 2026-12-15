@@ -1,0 +1,20 @@
+node_modules
+.next
+.git
+.gitignore
+.env
+.env.local
+*.md
+docs
+iendomsutvikling-backup
+macapp
+supabase
+.DS_Store
+**/.DS_Store
+.cache
+.debug
+debug-*.md
+check_*.js
+"Start Eiendomsutvikling.command"
+Dockerfile
+.dockerignore
