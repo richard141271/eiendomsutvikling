@@ -5,6 +5,54 @@ import { createClient } from "@/lib/supabase-server";
 // Safe data fetching functions for Server Components
 // NOT Server Actions (no "use server") - direct DB access
 
+// --- Prosjekt-tilgang (eierskap) ---
+// ownerId != null -> kun eieren (+ ADMIN) har tilgang.
+// ownerId == null -> "eldre" prosjekt; kun OWNER-rollen (+ ADMIN) har tilgang.
+
+export type ProjectAccessUser = { id: string; role: string };
+
+export function canAccessProject(
+  project: { ownerId?: string | null } | null | undefined,
+  user: ProjectAccessUser | null | undefined
+): boolean {
+  if (!project || !user) return false;
+  if (user.role === "ADMIN") return true;
+  if (project.ownerId === user.id) return true;
+  if (project.ownerId == null && user.role === "OWNER") return true;
+  return false;
+}
+
+export function projectAccessWhere(user: ProjectAccessUser): Record<string, unknown> {
+  if (user.role === "ADMIN") return {};
+  if (user.role === "OWNER") {
+    return { OR: [{ ownerId: user.id }, { ownerId: null }] };
+  }
+  return { ownerId: user.id };
+}
+
+export async function getCurrentDbUser(): Promise<ProjectAccessUser | null> {
+  const supabase = createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  return prisma.user.findUnique({
+    where: { authId: user.id },
+    select: { id: true, role: true },
+  });
+}
+
+// Kaster hvis innlogget bruker ikke har tilgang til prosjektet.
+export async function assertProjectAccess(projectId: string): Promise<ProjectAccessUser> {
+  const user = await getCurrentDbUser();
+  if (!user) throw new Error("Unauthorized");
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true },
+  });
+  if (!canAccessProject(project, user)) throw new Error("Forbidden");
+  return user;
+}
+
+
 async function enrichEvidenceWithUrls(evidenceItems: any[]) {
   const supabase = createClient();
   const bucketName = process.env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET || "project-assets";
@@ -35,6 +83,9 @@ async function enrichEvidenceWithUrls(evidenceItems: any[]) {
 }
 
 export async function getProject(id: string) {
+  const user = await getCurrentDbUser();
+  if (!user) return null;
+
   const project = await (prisma as any).project.findUnique({
     where: { id },
     include: {
@@ -77,6 +128,7 @@ export async function getProject(id: string) {
   });
 
   if (!project) return null;
+  if (!canAccessProject(project, user)) return null;
 
   // Enrich with signed URLs
   if (project.evidenceItems && project.evidenceItems.length > 0) {
@@ -98,6 +150,9 @@ export async function getProject(id: string) {
 }
 
 export async function getProjectWithEvidence(projectId: string) {
+  const user = await getCurrentDbUser();
+  if (!user) return null;
+
   const project = await (prisma as any).project.findUnique({
     where: { id: projectId },
     include: {
@@ -141,6 +196,7 @@ export async function getProjectWithEvidence(projectId: string) {
   });
 
   if (!project) return null;
+  if (!canAccessProject(project, user)) return null;
 
   // Enrich with signed URLs
   if (project.evidenceItems && project.evidenceItems.length > 0) {

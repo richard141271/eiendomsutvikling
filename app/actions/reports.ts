@@ -6,6 +6,7 @@ import { PdfReportRenderer } from "@/lib/reporting/pdf-renderer";
 import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
 import { generateLegalReportPdf, generateReportPdf } from "@/lib/reporting/report-generator";
+import { assertProjectAccess } from "@/lib/data/project";
 
 export async function generateLegalPdfFromSnapshot(reportId: string): Promise<{ success: boolean; pdfUrl: string; isNew: boolean }> {
   // 1. Fetch Report with Snapshots
@@ -20,6 +21,8 @@ export async function generateLegalPdfFromSnapshot(reportId: string): Promise<{ 
 
   if (!report) throw new Error("Rapport ikke funnet");
   if (!report.contentSnapshot) throw new Error("Mangler innholds-snapshot");
+
+  await assertProjectAccess(report.projectId);
 
   // If PDF already exists, generate a signed URL for it (in case bucket is private)
   if (report.pdfUrl) {
@@ -69,10 +72,14 @@ export async function getProjectWithEvidence(projectId: string) {
 }
 
 export async function updateEvidenceInclusion(evidenceId: string, includeInReport: boolean) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
-  
+  const item = await (prisma as any).evidenceItem.findUnique({
+    where: { id: evidenceId },
+    select: { projectId: true },
+  });
+  if (!item) throw new Error("Bevis ikke funnet");
+
+  await assertProjectAccess(item.projectId);
+
   await (prisma as any).evidenceItem.update({
     where: { id: evidenceId },
     data: { includeInReport }
@@ -85,6 +92,14 @@ export async function regenerateReport(reportId: string) {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
+
+  const report = await (prisma as any).reportInstance.findUnique({
+    where: { id: reportId },
+    select: { projectId: true },
+  });
+  if (!report) throw new Error("Rapport ikke funnet");
+
+  await assertProjectAccess(report.projectId);
 
   const result = await generateReportPdf(reportId);
   
@@ -100,6 +115,14 @@ export async function markReportAsDownloaded(reportId: string) {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
+
+  const report = await (prisma as any).reportInstance.findUnique({
+    where: { id: reportId },
+    select: { projectId: true },
+  });
+  if (!report) throw new Error("Rapport ikke funnet");
+
+  await assertProjectAccess(report.projectId);
 
   await (prisma as any).reportInstance.update({
     where: { id: reportId },
@@ -125,6 +148,8 @@ export async function archiveReport(reportId: string, projectId: string) {
 
   if (!report) throw new Error("Report not found");
 
+  await assertProjectAccess(report.projectId);
+
   if (!report.backupDownloaded) {
     throw new Error("Rapporten må lastes ned før den kan arkiveres.");
   }
@@ -145,12 +170,14 @@ export async function archiveReport(reportId: string, projectId: string) {
 }
 
 export async function deleteReport(reportId: string, projectId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const report = await (prisma as any).reportInstance.findUnique({
+    where: { id: reportId },
+    select: { projectId: true },
+  });
+  if (!report) throw new Error("Report not found");
 
-  // Verify ownership or admin status if needed, but for now basic auth check
-  
+  await assertProjectAccess(report.projectId);
+
   await (prisma as any).reportInstance.delete({
     where: { id: reportId },
   });
@@ -160,9 +187,7 @@ export async function deleteReport(reportId: string, projectId: string) {
 }
 
 export async function downloadProjectArchive(projectId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(projectId);
 
   // TODO: V2 - Implement ZIP generation of all legal reports
   // This function will:

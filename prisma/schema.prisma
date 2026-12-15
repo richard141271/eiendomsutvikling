@@ -29,6 +29,7 @@ model User {
   MaintenanceRequest   MaintenanceRequest[]
   messages             Message[]
   properties           Property[]           @relation("OwnerProperties")
+  ownedProjects        Project[]            @relation("OwnerProjects")
   issuedCertificates   TenantCertificate[]  @relation("IssuedCertificates")
   receivedCertificates TenantCertificate[]  @relation("ReceivedCertificates")
   tenantWarnings       TenantWarning[]
@@ -468,6 +469,10 @@ model Project {
   property    Property? @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   
   customPropertyName String? // For projects without a property (Tilfeldig prosjekt)
+
+  // Eierskap. Null = "eldre" prosjekt (kun synlig for OWNER-rollen).
+  ownerId     String?
+  owner       User?    @relation("OwnerProjects", fields: [ownerId], references: [id], onDelete: SetNull)
 
   unitId      String?
   unit        Unit?    @relation(fields: [unitId], references: [id], onDelete: Cascade)

@@ -2,8 +2,24 @@
 
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase-server";
+import { assertProjectAccess } from "@/lib/data/project";
+
+// Verifiserer at innlogget bruker har tilgang til alle prosjektene bevisene tilhører.
+async function assertEvidenceItemsAccess(evidenceIds: string[]) {
+  if (evidenceIds.length === 0) return;
+  const rows = await (prisma as any).evidenceItem.findMany({
+    where: { id: { in: evidenceIds } },
+    select: { projectId: true },
+  });
+  const projectIds = Array.from(new Set<string>(rows.map((r: any) => r.projectId as string)));
+  for (const projectId of projectIds) {
+    await assertProjectAccess(projectId);
+  }
+}
 
 export async function getNextEvidenceNumber(projectId: string): Promise<number> {
+  await assertProjectAccess(projectId);
+
   // Use ProjectSequence for atomic, concurrency-safe ID generation
   const sequence = await (prisma as any).projectSequence.upsert({
     where: { projectId },
@@ -50,9 +66,7 @@ async function ensureSequenceSynced(projectId: string) {
 // NOTE: This function is primarily for migration or bulk updates. 
 // For single entry creation, use createEvidenceItemForEntry.
 export async function ensureEvidenceItems(projectId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(projectId);
 
   const project = await (prisma as any).project.findUnique({
     where: { id: projectId },
@@ -198,6 +212,8 @@ export async function createEvidenceItemForEntry(entry: any) {
     return;
   }
 
+  await assertProjectAccess(entry.projectId);
+
   // HEAL: Ensure sequence is in sync
   await ensureSequenceSynced(entry.projectId);
 
@@ -277,6 +293,7 @@ export async function createEvidenceItem(data: {
   if (!user) throw new Error("Unauthorized");
 
   const projectId = data.projectId;
+  await assertProjectAccess(projectId);
 
   // HEAL: Ensure sequence is in sync
   await ensureSequenceSynced(projectId);
@@ -346,11 +363,13 @@ export async function createEvidenceItem(data: {
 // --- LOCKING & SNAPSHOTS ---
 
 export async function lockEvidenceItem(evidenceId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const item = await (prisma as any).evidenceItem.findUnique({
+    where: { id: evidenceId },
+    select: { projectId: true },
+  });
+  if (!item) throw new Error("Bevis ikke funnet");
 
-  // TODO: Add role check if needed
+  await assertProjectAccess(item.projectId);
 
   await (prisma as any).evidenceItem.update({
     where: { id: evidenceId },
@@ -359,6 +378,8 @@ export async function lockEvidenceItem(evidenceId: string) {
 }
 
 export async function createReportSnapshot(projectId: string, reportInstanceId: string) {
+  await assertProjectAccess(projectId);
+
   // 1. Get all active evidence items included in report
   const evidenceItems = await (prisma as any).evidenceItem.findMany({
     where: { 
@@ -407,9 +428,7 @@ export async function createReportSnapshot(projectId: string, reportInstanceId: 
 }
 
 export async function getEvidenceItems(projectId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(projectId);
 
   return await (prisma as any).evidenceItem.findMany({
     where: { 
@@ -437,9 +456,13 @@ export async function updateEvidenceItem(id: string, data: {
   linkedEvidenceId?: string | null;
   missingLinkResolved?: boolean;
 }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const item = await (prisma as any).evidenceItem.findUnique({
+    where: { id },
+    select: { projectId: true },
+  });
+  if (!item) throw new Error("Bevis ikke funnet");
+
+  await assertProjectAccess(item.projectId);
 
   return await (prisma as any).evidenceItem.update({
     where: { id },
@@ -448,9 +471,7 @@ export async function updateEvidenceItem(id: string, data: {
 }
 
 export async function updateEvidenceOrder(items: { id: string; legalPriority: number }[]) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertEvidenceItemsAccess(items.map(i => i.id));
 
   // Transaction to update multiple items
   return await prisma.$transaction(
@@ -464,9 +485,7 @@ export async function updateEvidenceOrder(items: { id: string; legalPriority: nu
 }
 
 export async function updateEvidenceItems(items: { id: string; legalDate?: Date; legalPriority?: number }[]) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertEvidenceItemsAccess(items.map(i => i.id));
 
   // Transaction to update multiple items
   return await prisma.$transaction(
@@ -483,16 +502,14 @@ export async function updateEvidenceItems(items: { id: string; legalDate?: Date;
 }
 
 export async function updateEvidenceTranscription(evidenceId: string, transcription: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
-
   const evidence = await (prisma as any).evidenceItem.findUnique({
     where: { id: evidenceId },
-    select: { fileId: true }
+    select: { fileId: true, projectId: true }
   });
 
   if (!evidence?.fileId) throw new Error("Bevis ikke funnet");
+
+  await assertProjectAccess(evidence.projectId);
 
   const file = await (prisma as any).file.findUnique({
     where: { id: evidence.fileId },

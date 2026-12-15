@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
+import { assertProjectAccess } from "@/lib/data/project";
 
 export async function generateTimelineFromEvidence(projectId: string) {
   const supabase = createClient();
@@ -11,6 +12,8 @@ export async function generateTimelineFromEvidence(projectId: string) {
   if (!user) {
     throw new Error("Unauthorized");
   }
+
+  await assertProjectAccess(projectId);
 
   // 1. Fetch all active evidence items for the project
   // We want to process ALL items to ensure they are grouped correctly

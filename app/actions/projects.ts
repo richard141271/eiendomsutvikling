@@ -1,10 +1,15 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
 import { createEvidenceItemForEntry, ensureEvidenceItems } from "@/app/actions/evidence";
-import { getProject as getProjectLib } from "@/lib/data/project";
+import {
+  getProject as getProjectLib,
+  assertProjectAccess,
+  projectAccessWhere,
+  getCurrentDbUser,
+  canAccessProject,
+} from "@/lib/data/project";
 
 // --- Project CRUD ---
 
@@ -21,9 +26,28 @@ export async function createProject(data: {
   caseEndDate?: Date;
   category?: string;
 }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const dbUser = await getCurrentDbUser();
+  if (!dbUser) throw new Error("Unauthorized");
+
+  // Eier av prosjektet = den som oppretter det. Verifiser evt. koblet eiendom/enhet.
+  if (data.propertyId) {
+    const property = await prisma.property.findUnique({
+      where: { id: data.propertyId },
+      select: { ownerId: true },
+    });
+    if (!property || (property.ownerId !== dbUser.id && dbUser.role !== "ADMIN")) {
+      throw new Error("Forbidden");
+    }
+  }
+  if (data.unitId) {
+    const unit = await prisma.unit.findUnique({
+      where: { id: data.unitId },
+      select: { property: { select: { ownerId: true } } },
+    });
+    if (!unit || (unit.property.ownerId !== dbUser.id && dbUser.role !== "ADMIN")) {
+      throw new Error("Forbidden");
+    }
+  }
 
   const project = await prisma.project.create({
     data: {
@@ -38,6 +62,7 @@ export async function createProject(data: {
       caseStartDate: data.caseStartDate,
       caseEndDate: data.caseEndDate,
       category: data.category,
+      ownerId: dbUser.id,
     },
   });
 
@@ -51,14 +76,10 @@ export async function createProject(data: {
 }
 
 export async function getProjects(filter?: { status?: string; propertyId?: string }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const dbUser = await getCurrentDbUser();
+  if (!dbUser) throw new Error("Unauthorized");
 
-  // TODO: Add strict ownership check here if needed, 
-  // currently relying on the fact that only owners see their data in UI
-  
-  const where: any = {};
+  const where: any = { ...projectAccessWhere(dbUser) };
   if (filter?.status) where.status = filter.status;
   if (filter?.propertyId) where.propertyId = filter.propertyId;
 
@@ -76,9 +97,14 @@ export async function getProjects(filter?: { status?: string; propertyId?: strin
 }
 
 export async function getProject(id: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const dbUser = await getCurrentDbUser();
+  if (!dbUser) throw new Error("Unauthorized");
+
+  const access = await prisma.project.findUnique({
+    where: { id },
+    select: { ownerId: true },
+  });
+  if (!canAccessProject(access, dbUser)) return null;
 
   return getProjectLib(id);
 }
@@ -93,9 +119,7 @@ export async function updateProject(id: string, data: {
   caseEndDate?: Date;
   category?: string;
 }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(id);
 
   const project = await prisma.project.update({
     where: { id },
@@ -109,9 +133,7 @@ export async function updateProject(id: string, data: {
 }
 
 export async function archiveProject(id: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(id);
 
   await prisma.project.update({
     where: { id },
@@ -130,9 +152,7 @@ export async function addProjectEntry(data: {
   imageUrl?: string;
   includeInReport?: boolean;
 }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(data.projectId);
 
   const entry = await prisma.projectEntry.create({
     data: {
@@ -158,9 +178,7 @@ export async function addProjectEntries(data: {
   imageUrls: string[];
   includeInReport?: boolean;
 }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(data.projectId);
 
   const entriesData = data.imageUrls.map(url => ({
     projectId: data.projectId,
@@ -182,10 +200,6 @@ export async function addProjectEntries(data: {
 }
 
 export async function updateProjectEntry(entryId: string, data: { content?: string, rotation?: number }) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
-
   const entry = await prisma.projectEntry.findUnique({
     where: { id: entryId },
     include: { project: true }
@@ -193,27 +207,24 @@ export async function updateProjectEntry(entryId: string, data: { content?: stri
 
   if (!entry) throw new Error("Entry not found");
 
-  // Find DB User for logging
-  const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-  
-  if (dbUser) {
-    // Create Audit Log
-    const changes = [];
-    if (data.content !== undefined && data.content !== entry.content) changes.push("content");
-    if (data.rotation !== undefined && data.rotation !== entry.rotation) changes.push("rotation");
+  const user = await assertProjectAccess(entry.projectId);
 
-    if (changes.length > 0) {
-      await prisma.projectAuditLog.create({
-        data: {
-          projectId: entry.projectId,
-          userId: dbUser.id,
-          action: "EDIT",
-          entityType: entry.type,
-          entityId: entry.id,
-          details: `Edited ${entry.type.toLowerCase()} (${changes.join(", ")}).`,
-        }
-      });
-    }
+  // Create Audit Log
+  const changes = [];
+  if (data.content !== undefined && data.content !== entry.content) changes.push("content");
+  if (data.rotation !== undefined && data.rotation !== entry.rotation) changes.push("rotation");
+
+  if (changes.length > 0) {
+    await prisma.projectAuditLog.create({
+      data: {
+        projectId: entry.projectId,
+        userId: user.id,
+        action: "EDIT",
+        entityType: entry.type,
+        entityId: entry.id,
+        details: `Edited ${entry.type.toLowerCase()} (${changes.join(", ")}).`,
+      }
+    });
   }
 
   const updateData: any = {};
@@ -230,10 +241,6 @@ export async function updateProjectEntry(entryId: string, data: { content?: stri
 }
 
 export async function deleteProjectEntry(entryId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
-
   const entry = await prisma.projectEntry.findUnique({
     where: { id: entryId },
     include: { project: true }
@@ -241,22 +248,19 @@ export async function deleteProjectEntry(entryId: string) {
 
   if (!entry) throw new Error("Entry not found");
 
-  // Find DB User for logging
-  const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-  
-  if (dbUser) {
-    // Create Audit Log
-    await prisma.projectAuditLog.create({
-      data: {
-        projectId: entry.projectId,
-        userId: dbUser.id,
-        action: "DELETE",
-        entityType: entry.type,
-        entityId: entry.id,
-        details: `Deleted ${entry.type.toLowerCase()}: ${entry.content?.substring(0, 50) || "Image"}`,
-      }
-    });
-  }
+  const user = await assertProjectAccess(entry.projectId);
+
+  // Create Audit Log
+  await prisma.projectAuditLog.create({
+    data: {
+      projectId: entry.projectId,
+      userId: user.id,
+      action: "DELETE",
+      entityType: entry.type,
+      entityId: entry.id,
+      details: `Deleted ${entry.type.toLowerCase()}: ${entry.content?.substring(0, 50) || "Image"}`,
+    }
+  });
 
   // Soft-delete associated evidence item to preserve numbering history
   // We use updateMany as there's no unique constraint on originalEntryId, though logic dictates 1:1
@@ -278,20 +282,14 @@ export async function deleteProjectEntry(entryId: string) {
 }
 
 export async function getProjectAuditLogs(projectId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return [];
+  const dbUser = await getCurrentDbUser();
+  if (!dbUser) return [];
 
-  const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-  
-  // Only allow OWNER or the property owner to see logs
-  // For simplicity, we check if role is OWNER
-  if (!dbUser || dbUser.role !== "OWNER") {
-    // Alternatively, check if dbUser.id === project.property.ownerId
-    // But we need to fetch project first.
-    // Let's stick to role check as requested "EIER status"
-    return []; 
-  }
+  const access = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { ownerId: true },
+  });
+  if (!canAccessProject(access, dbUser)) return [];
 
   return await prisma.projectAuditLog.findMany({
     where: { projectId },
@@ -301,11 +299,15 @@ export async function getProjectAuditLogs(projectId: string) {
 }
 
 export async function toggleEntryReportStatus(entryId: string, include: boolean) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const entry = await prisma.projectEntry.findUnique({
+    where: { id: entryId },
+    select: { projectId: true },
+  });
+  if (!entry) throw new Error("Entry not found");
 
-  const entry = await prisma.projectEntry.update({
+  await assertProjectAccess(entry.projectId);
+
+  await prisma.projectEntry.update({
     where: { id: entryId },
     data: { includeInReport: include },
   });
@@ -318,9 +320,7 @@ export async function toggleEntryReportStatus(entryId: string, include: boolean)
 // --- Tasks ---
 
 export async function addProjectTask(projectId: string, task: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  await assertProjectAccess(projectId);
 
   const newTask = await prisma.projectTask.create({
     data: {
@@ -334,9 +334,13 @@ export async function addProjectTask(projectId: string, task: string) {
 }
 
 export async function toggleProjectTask(taskId: string, done: boolean) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
+  const existing = await prisma.projectTask.findUnique({
+    where: { id: taskId },
+    select: { projectId: true },
+  });
+  if (!existing) throw new Error("Task not found");
+
+  await assertProjectAccess(existing.projectId);
 
   const task = await prisma.projectTask.update({
     where: { id: taskId },
@@ -349,15 +353,13 @@ export async function toggleProjectTask(taskId: string, done: boolean) {
 }
 
 export async function deleteProjectTask(taskId: string) {
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Unauthorized");
-
   const task = await prisma.projectTask.findUnique({
     where: { id: taskId },
   });
 
   if (!task) throw new Error("Task not found");
+
+  await assertProjectAccess(task.projectId);
 
   await prisma.projectTask.delete({
     where: { id: taskId },

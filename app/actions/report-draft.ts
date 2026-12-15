@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase-server";
+import { assertProjectAccess } from "@/lib/data/project";
 
 export type LegalReportDraftData = {
   summary?: string;
@@ -52,7 +53,7 @@ export async function getLegalReportDraft(projectId: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  // TODO: Add role check if needed
+  await assertProjectAccess(projectId);
 
   const draft = await prisma.legalReportDraft.findUnique({
     where: { projectId },
@@ -66,7 +67,7 @@ export async function upsertLegalReportDraft(projectId: string, data: LegalRepor
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
-  // TODO: Add role check if needed
+  await assertProjectAccess(projectId);
 
   const draft = await prisma.legalReportDraft.upsert({
     where: { projectId },
@@ -87,6 +88,8 @@ export async function getDamageReportDraft(projectId: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
 
+  await assertProjectAccess(projectId);
+
   return await (prisma as any).damageReportDraft.findUnique({
     where: { projectId },
   });
@@ -96,6 +99,8 @@ export async function upsertDamageReportDraft(projectId: string, data: DamageRep
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
+
+  await assertProjectAccess(projectId);
 
   return await (prisma as any).damageReportDraft.upsert({
     where: { projectId },

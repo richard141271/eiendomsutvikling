@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase-server";
+import { assertProjectAccess } from "@/lib/data/project";
 
 // --- WITNESS / PERSON ACTIONS ---
 
@@ -9,6 +10,8 @@ export async function createPerson(projectId: string, name: string, role: string
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error("Unauthorized");
+
+    await assertProjectAccess(projectId);
 
     return await prisma.person.create({
         data: {
@@ -25,6 +28,8 @@ export async function getProjectPeople(projectId: string) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error("Unauthorized");
 
+    await assertProjectAccess(projectId);
+
     return await prisma.person.findMany({
         where: { projectId },
         include: { witnessObservations: true },
@@ -36,6 +41,10 @@ export async function createObservation(personId: string, eventId: string, obser
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error("Unauthorized");
+
+    const person = await prisma.person.findUnique({ where: { id: personId }, select: { projectId: true } });
+    if (!person) throw new Error("Person not found");
+    await assertProjectAccess(person.projectId);
 
     return await prisma.witnessObservation.create({
         data: {

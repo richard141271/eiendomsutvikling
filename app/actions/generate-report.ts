@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
+import { assertProjectAccess } from "@/lib/data/project";
 
 export async function generateLegalReport(projectId: string) {
   const supabase = createClient();
@@ -36,6 +37,8 @@ export async function generateDamageReport(projectId: string) {
 }
 
 export async function generateLegalReportInternal(projectId: string) {
+  await assertProjectAccess(projectId);
+
   // Step 1: Start Transaction
   return await prisma.$transaction(async (tx) => {
     // Step 2: Fetch Project
@@ -149,6 +152,8 @@ export async function generateLegalReportInternal(projectId: string) {
 }
 
 export async function generateDamageReportInternal(projectId: string) {
+  await assertProjectAccess(projectId);
+
   return await prisma.$transaction(async (tx) => {
     const project = await tx.project.findUnique({
       where: { id: projectId }
